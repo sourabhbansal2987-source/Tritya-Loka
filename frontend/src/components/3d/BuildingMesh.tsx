@@ -7,14 +7,6 @@ import { HomeApartmentMesh } from './HomeApartmentMesh';
 export const BuildingMesh: React.FC = () => {
   const { building, selectedFloorId, showObstacles } = useAppStore();
 
-  if (building.id === 'home_apartment_space') {
-    return <HomeApartmentMesh />;
-  }
-
-  const isF1Visible = selectedFloorId === 'all' || selectedFloorId === 1;
-  const isF2Visible = selectedFloorId === 'all' || selectedFloorId === 2;
-  const isF2Ghost = selectedFloorId === 1;
-
   // Server rack blinking lights animation
   const serverLightRef1 = useRef<THREE.PointLight>(null);
   const serverLightRef2 = useRef<THREE.PointLight>(null);
@@ -28,6 +20,14 @@ export const BuildingMesh: React.FC = () => {
       serverLightRef2.current.intensity = Math.cos(t * 10) > 0 ? 1.8 : 0.3;
     }
   });
+
+  if (building.id === 'home_apartment_space') {
+    return <HomeApartmentMesh />;
+  }
+
+  const isF1Visible = selectedFloorId === 'all' || selectedFloorId === 1;
+  const isF2Visible = selectedFloorId === 'all' || selectedFloorId === 2;
+  const isF2Ghost = selectedFloorId === 1;
 
   return (
     <group name="BuildingComplex">

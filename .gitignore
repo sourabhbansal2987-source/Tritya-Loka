@@ -1,8 +1,11 @@
 # Dependencies
 node_modules/
+**/__pycache__/
 backend/__pycache__/
 __pycache__/
 *.py[cod]
+backend/generated_models/
+backend/uploads/
 
 # Editor and Assistant metadata
 .claude/

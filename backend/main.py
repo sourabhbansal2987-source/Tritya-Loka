@@ -271,7 +271,7 @@ def poll_job_status(job_id: str):
     return job
 
 
-@app.get("/api/models/{filename}")
+@app.api_route("/api/models/{filename}", methods=["GET", "HEAD"])
 def serve_generated_model(filename: str):
     safe_name = os.path.basename(filename)
     target = os.path.join(recon_manager.models_dir, safe_name)
@@ -316,11 +316,11 @@ if os.path.exists(FRONTEND_DIST):
     if os.path.exists(assets_dir):
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
-    @app.get("/")
+    @app.api_route("/", methods=["GET", "HEAD"])
     def serve_root():
         return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
 
-    @app.get("/{full_path:path}")
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
     async def serve_spa_fallback(full_path: str):
         if full_path.startswith("api/") or full_path in ("docs", "redoc", "openapi.json"):
             raise HTTPException(status_code=404, detail="API endpoint not found")

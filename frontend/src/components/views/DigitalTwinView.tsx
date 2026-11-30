@@ -1,33 +1,25 @@
 import React from 'react';
 import {
-  Compass,
-  Layers,
   MapPin,
   Route,
-  Info,
-  Maximize2,
-  ChevronRight,
-  ShieldCheck,
   Eye,
-  Sliders,
-  Sparkles,
-  Zap,
+  Grid,
+  AlertTriangle,
+  Box,
   ArrowRight
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { SpaceViewer } from '../3d/SpaceViewer';
+import { formatZoneCategory } from '../../data/sampleBuildingData';
 
 export const DigitalTwinView: React.FC = () => {
   const {
     building,
-    selectedFloorId,
-    setSelectedFloorId,
     viewMode,
     setViewMode,
+    twinDisplayType,
     selectedPoi,
     setSelectedPoi,
-    hoveredPoi,
-    activeRoute,
     setActiveSection,
     setStartNodeId,
     setDestinationPoiId,
@@ -40,142 +32,140 @@ export const DigitalTwinView: React.FC = () => {
     setShowWalkableMesh,
   } = useAppStore();
 
-  const handleRouteToPoi = () => {
-    setActiveSection('twin');
+  const handleNavigateHere = () => {
+    if (!selectedPoi) return;
+    setStartNodeId('node_entrance');
+    setDestinationPoiId(selectedPoi.id);
+    calculateCurrentRoute();
+    setActiveSection('navigation');
   };
-
-  const currentFloorData = building.floors.find((f) => f.id === selectedFloorId) || building.floors[0];
 
   return (
     <div className="relative w-full h-[calc(100vh-4.5rem)] flex flex-col overflow-hidden bg-[#070A0F]">
-      {/* 3D Viewport container fills entire area */}
+      {/* Full-Bleed Unified 3D Viewport (HUD managed cleanly inside SpaceViewer with ZERO overlap) */}
       <div className="flex-1 w-full h-full relative">
         <SpaceViewer height="100%" />
 
-        {/* FLOATING TOP-LEFT TITLE & MODE PILLS */}
-        <div className="absolute top-4 left-4 z-10 space-y-2 pointer-events-none">
-          <div className="bg-[#0B0F19]/90 backdrop-blur-2xl px-4 py-2.5 rounded-2xl border border-[#1F293D] pointer-events-auto shadow-2xl inline-block">
-            <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-cyan-glow" />
-              <span className="text-xs font-mono font-bold text-slate-100">
-                {building.name}
-              </span>
-            </div>
-            <div className="text-[11px] font-mono text-cyan-400 mt-0.5 font-semibold">
-              Level: {selectedFloorId === 'all' ? 'All Floors (Composite)' : currentFloorData.name}
-            </div>
+        {/* BOTTOM-LEFT COMPACT LAYER & STATUS STRIP (Zero overlap with top HUD!) */}
+        <div className="absolute bottom-3 left-3 z-10 hidden sm:flex flex-wrap items-center gap-2 pointer-events-auto">
+          <div className="bg-[#0B0F19]/90 backdrop-blur-xl px-3 py-1.5 rounded-xl border border-[#1F293D] shadow-lg flex items-center gap-2 text-[11px] font-mono">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            <span className="text-slate-200 font-bold">{building.name}</span>
+            <span className="text-slate-600">•</span>
+            <span
+              className={
+                twinDisplayType === 'scan'
+                  ? 'text-cyan-400'
+                  : twinDisplayType === 'overlay'
+                  ? 'text-emerald-400'
+                  : 'text-purple-400'
+              }
+            >
+              {twinDisplayType === 'scan'
+                ? 'Real 3D Photogrammetry'
+                : twinDisplayType === 'overlay'
+                ? '1:1 Scan + CAD Overlay'
+                : 'CAD Digital Twin (1:1)'}
+            </span>
           </div>
 
-          {/* View Modes Selector */}
-          <div className="flex items-center gap-1.5 bg-[#0B0F19]/90 backdrop-blur-2xl p-1.5 rounded-2xl border border-[#1F293D] pointer-events-auto shadow-2xl w-fit">
+          <div className="flex items-center gap-1 bg-[#0B0F19]/90 backdrop-blur-xl p-1 rounded-xl border border-[#1F293D] shadow-lg">
             <button
-              onClick={() => setViewMode('explore')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                viewMode === 'explore'
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-cyan-glow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              3D Roam
-            </button>
-            <button
-              onClick={() => setViewMode('floorplan')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              type="button"
+              onClick={() => setViewMode(viewMode === 'floorplan' ? 'explore' : 'floorplan')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
                 viewMode === 'floorplan'
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-cyan-glow'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              2D Plan
+              <Box className="w-3.5 h-3.5" />
+              <span>{viewMode === 'floorplan' ? '2D Plan Active' : '2D Top Plan'}</span>
             </button>
+
             <button
-              onClick={() => {
-                if (selectedPoi) setViewMode('inspection');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                viewMode === 'inspection'
-                  ? 'bg-violet-500/20 text-violet-300 border border-violet-500/50 shadow-violet-glow'
+              type="button"
+              onClick={() => setShowPoiLabels(!showPoiLabels)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                showPoiLabels
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              POI Focus
+              <Eye className="w-3.5 h-3.5" />
+              <span>POIs ({building.pois.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowWalkableMesh(!showWalkableMesh)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                showWalkableMesh
+                  ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" />
+              <span>NavMesh</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowObstacles(!showObstacles)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                showObstacles
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Obstacles</span>
             </button>
           </div>
         </div>
 
-        {/* FLOATING INSPECTION PANEL (If POI selected) */}
+        {/* FLOATING POI QUICK INSPECTION DRAWER (Positioned cleanly below top HUD at top-16) */}
         {selectedPoi && (
-          <div className="absolute top-4 right-4 z-10 w-84 max-w-[calc(100vw-2rem)] bg-[#0B0F19]/95 backdrop-blur-2xl p-5 rounded-3xl border border-cyan-500/40 shadow-2xl pointer-events-auto space-y-3.5 animate-in fade-in slide-in-from-right duration-200">
+          <div className="absolute top-16 left-3 z-10 w-76 max-w-[calc(100vw-1.5rem)] bg-[#0B0F19]/95 backdrop-blur-2xl p-4 rounded-2xl border border-cyan-500/40 shadow-2xl pointer-events-auto space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-extrabold uppercase border border-cyan-500/40">
-                  {selectedPoi.category}
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold uppercase border border-cyan-500/40 whitespace-nowrap">
+                  {formatZoneCategory(selectedPoi.category)}
                 </span>
-                <h3 className="text-base font-extrabold text-white mt-1.5">
-                  {selectedPoi.name}
-                </h3>
+                <h3 className="text-sm font-extrabold text-white mt-1">{selectedPoi.name}</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedPoi(null)}
-                className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-[#172033] text-sm"
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-[#172033] text-xs cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed font-normal">
-              {selectedPoi.description}
-            </p>
+            <p className="text-xs text-slate-300 leading-relaxed">{selectedPoi.description}</p>
 
-            <div className="space-y-2 text-xs font-mono pt-2 border-t border-[#1F293D]">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 font-semibold">FLOOR LEVEL</span>
-                <span className="text-cyan-400 font-extrabold">
-                  {selectedPoi.floor_id === 1 ? 'Floor 1 (Ground)' : 'Floor 2 (Upper)'}
-                </span>
+            <div className="text-[11px] font-mono pt-2 border-t border-[#1F293D] space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">ZONE ID</span>
+                <span className="text-slate-200 font-bold">{selectedPoi.room_number || 'Scanned Spot'}</span>
               </div>
-              {selectedPoi.room_number && (
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-semibold">ROOM NUMBER</span>
-                  <span className="text-slate-200 font-bold">{selectedPoi.room_number}</span>
-                </div>
-              )}
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 font-semibold">ACCESSIBILITY</span>
-                <span className="text-emerald-400 font-bold">
-                  {selectedPoi.accessibility ? 'Step-Free Wheelchair' : 'Staircase Only'}
+              <div className="flex justify-between">
+                <span className="text-slate-500">COORDINATES</span>
+                <span className="text-cyan-400">
+                  ({selectedPoi.coordinates.x}, {selectedPoi.coordinates.y}, {selectedPoi.coordinates.z})
                 </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 font-semibold">STATUS</span>
-                <span className="text-emerald-400 font-bold">{selectedPoi.current_status}</span>
               </div>
             </div>
 
-            {selectedPoi.related_facilities.length > 0 && (
-              <div className="pt-2 border-t border-[#1F293D]">
-                <span className="text-[10px] font-mono text-slate-400 uppercase font-bold block mb-1.5">
-                  FACILITIES & HARDWARE
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedPoi.related_facilities.map((f, i) => (
-                    <span
-                      key={i}
-                      className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-[#111827] text-slate-300 border border-[#1F293D]"
-                    >
-                      {f}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <button
-              onClick={handleRouteToPoi}
-              className="w-full py-3 px-4 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 to-cyan-400 text-slate-950 hover:brightness-110 shadow-cyan-glow transition-all flex items-center justify-center gap-2 mt-2"
+              type="button"
+              onClick={handleNavigateHere}
+              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-500 to-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110 transition-all shadow-cyan-glow"
             >
-              <Route className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Calculate A* Route to POI</span>
+              <Route className="w-3.5 h-3.5" />
+              <span>A* Navigate from Doorway</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         )}

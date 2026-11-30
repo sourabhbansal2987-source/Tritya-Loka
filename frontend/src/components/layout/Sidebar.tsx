@@ -8,7 +8,11 @@ import {
   Cpu,
   Radio,
   X,
-  Sparkles
+  Sparkles,
+  Navigation,
+  Compass,
+  Bot,
+  BarChart3
 } from 'lucide-react';
 import { useAppStore, MainSection } from '../../store/useAppStore';
 import { TrityaLokLogo } from '../common/TrityaLokLogo';
@@ -26,8 +30,12 @@ export const Sidebar: React.FC = () => {
 
   const navItems: Array<{ id: MainSection; label: string; icon: React.ElementType; badge?: string; badgeColor?: string }> = [
     { id: 'dashboard', label: 'Command Center', icon: LayoutDashboard, badge: 'LIVE', badgeColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30' },
-    { id: 'scan', label: 'Spatial Pipeline (SfM)', icon: ScanLine, badge: '9-STAGE', badgeColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30' },
-    { id: 'twin', label: '3D Digital Twin', icon: Box, badge: 'Free-Roam', badgeColor: 'text-violet-400 bg-violet-500/10 border-violet-500/30' },
+    { id: 'twin', label: '3D Digital Twin', icon: Box, badge: 'VR+CAD', badgeColor: 'text-violet-400 bg-violet-500/10 border-violet-500/30' },
+    { id: 'navigation', label: 'A* Pathfinding', icon: Navigation, badge: 'A* ROUTE', badgeColor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' },
+    { id: 'explore', label: 'POI Spatial Index', icon: Compass, badge: 'POIs', badgeColor: 'text-amber-400 bg-amber-500/10 border-amber-500/30' },
+    { id: 'intelligence', label: 'Spatial Analytics', icon: BarChart3, badge: 'NAVMESH', badgeColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30' },
+    { id: 'assistant', label: 'Spatial AI Assistant', icon: Bot, badge: 'NEXUS AI', badgeColor: 'text-pink-400 bg-pink-500/10 border-pink-500/30' },
+    { id: 'scan', label: '3DGS Pipeline', icon: ScanLine, badge: 'CLOUD+SfM', badgeColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30' },
   ];
 
   return (
@@ -83,11 +91,11 @@ export const Sidebar: React.FC = () => {
                 )}
                 <Icon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
                 {!sidebarCollapsed && (
-                  <div className="flex-1 flex items-center justify-between text-left">
-                    <span>{item.label}</span>
+                  <div className="flex-1 flex items-center justify-between gap-2 min-w-0 text-left">
+                    <span className="truncate">{item.label}</span>
                     {item.badge && (
                       <span
-                        className={`text-[9px] font-mono px-2 py-0.5 rounded-full border ${
+                        className={`shrink-0 text-[9px] font-mono px-2 py-0.5 rounded-full border ${
                           item.badgeColor || 'text-slate-400 bg-[#172033] border-[#1F293D]'
                         }`}
                       >

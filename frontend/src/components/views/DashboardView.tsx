@@ -20,6 +20,8 @@ export const DashboardView: React.FC = () => {
   const {
     building,
     setActiveSection,
+    twinDisplayType,
+    setTwinDisplayType,
   } = useAppStore();
 
   return (
@@ -128,14 +130,14 @@ export const DashboardView: React.FC = () => {
         {/* Rooms Mapped */}
         <div className="p-5 rounded-2xl bg-[#0B0F19]/90 backdrop-blur-xl border border-[#1F293D] hover:border-amber-500/50 transition-all shadow-lg group">
           <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[10px] font-mono uppercase tracking-wider font-bold">Rooms Mapped</span>
+            <span className="text-[10px] font-mono uppercase tracking-wider font-bold">Zones Indexed</span>
             <Building2 className="w-4 h-4 text-amber-400 group-hover:scale-110 transition-transform" />
           </div>
           <div className="mt-2 text-3xl font-extrabold text-white font-mono">
-            06 <span className="text-xs font-sans text-slate-500 font-normal">Enclosures</span>
+            0{building.pois.length} <span className="text-xs font-sans text-slate-500 font-normal">Real POIs</span>
           </div>
-          <div className="mt-1 text-[11px] text-amber-400 font-mono flex items-center gap-1 font-semibold">
-            <span>Living, Bed, Kitchen, Balcony</span>
+          <div className="mt-1 text-[10.5px] text-amber-400 font-mono flex items-center gap-1 font-semibold truncate">
+            <span>Bed • Desk • Wall • Entry</span>
           </div>
         </div>
       </div>
@@ -144,31 +146,70 @@ export const DashboardView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: 3D Interactive Viewport Card */}
         <div className="lg:col-span-8 rounded-3xl bg-[#0B0F19]/90 backdrop-blur-xl border border-[#1F293D] overflow-hidden shadow-2xl flex flex-col">
-          <div className="p-4 border-b border-[#1F293D] flex items-center justify-between bg-[#111827]/70">
-            <div className="flex items-center gap-3">
-              <div className="w-3 h-3 rounded-full bg-cyan-400 animate-ping" />
-              <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <span>Interactive 3D Walkthrough: {building.name}</span>
+          <div className="p-4 border-b border-[#1F293D] flex flex-wrap items-center justify-between gap-2 bg-[#111827]/70">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping flex-shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  {building.name}
                 </h3>
-                <p className="text-[11px] text-slate-400 font-mono">
-                  Multi-Room Digital Twin • Orbit / Pan / FPS Roam (WASD + Touch D-Pad)
+                <p className="text-[11px] text-slate-400 font-mono truncate">
+                  1:1 Real Photogrammetry & CAD Twin • Interior VR / Dollhouse
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={() => setActiveSection('twin')}
-              className="text-xs font-bold text-cyan-300 hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 hover:border-cyan-400 transition-all shadow-sm cursor-pointer"
-            >
-              <span>Full Viewport</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="hidden sm:flex items-center gap-1 bg-[#070A0F] p-1 rounded-xl border border-[#1F293D]">
+                <button
+                  type="button"
+                  onClick={() => setTwinDisplayType('scan')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    twinDisplayType === 'scan'
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-cyan-glow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  📸 Real Scan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTwinDisplayType('overlay')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    twinDisplayType === 'overlay'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-emerald-glow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  ⚖️ 1:1 Overlay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTwinDisplayType('cad')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    twinDisplayType === 'cad'
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-purple-glow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  🏢 Simulation
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection('twin')}
+                className="text-xs font-bold text-cyan-300 hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 hover:border-cyan-400 transition-all shadow-sm cursor-pointer whitespace-nowrap"
+              >
+                <span>Full Viewport</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Interactive 3D Canvas */}
-          <div className="h-[300px] sm:h-[420px] w-full relative">
-            <SpaceViewer height="100%" />
+          <div className="h-[340px] sm:h-[440px] w-full relative">
+            <SpaceViewer height="100%" compact={true} />
           </div>
         </div>
 
@@ -178,10 +219,10 @@ export const DashboardView: React.FC = () => {
           <div className="p-5 rounded-3xl bg-[#0B0F19]/90 backdrop-blur-xl border border-[#1F293D] space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono text-cyan-400 uppercase tracking-wider font-extrabold">
-                VENUE SPECIFICATIONS
+                SCAN SPECIFICATIONS
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/20 text-emerald-300 font-extrabold border border-emerald-500/40">
-                CALIBRATED
+                CALIBRATED 1:1
               </span>
             </div>
 
@@ -190,18 +231,18 @@ export const DashboardView: React.FC = () => {
                 {building.name}
               </h4>
               <p className="text-xs text-slate-400 leading-relaxed mt-1">
-                Monocular smartphone video reconstructed with high-density polygonal mesh, PBR textures, and free-roaming collision boundaries.
+                Denoised monocular scan (222,691 faces, 2K sRGB textures) calibrated to physical room footprint with synchronized CAD twin & A* NavMesh.
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-2 border-t border-[#1F293D]">
               <div className="p-2.5 rounded-xl bg-[#111827]">
-                <div className="text-slate-500 text-[10px]">3D VERTICES</div>
-                <div className="text-slate-200 font-bold">148,500</div>
+                <div className="text-slate-500 text-[10px]">CLEAN VERTICES</div>
+                <div className="text-slate-200 font-bold">123,163</div>
               </div>
               <div className="p-2.5 rounded-xl bg-[#111827]">
-                <div className="text-slate-500 text-[10px]">FRAME RATE</div>
-                <div className="text-slate-200 font-bold">60 FPS</div>
+                <div className="text-slate-500 text-[10px]">FOOTPRINT</div>
+                <div className="text-slate-200 font-bold">3.5m × 3.6m</div>
               </div>
               <div className="p-2.5 rounded-xl bg-[#111827]">
                 <div className="text-slate-500 text-[10px]">FRAME OVERLAP</div>
@@ -214,81 +255,46 @@ export const DashboardView: React.FC = () => {
             </div>
 
             <button
+              type="button"
               onClick={() => setActiveSection('twin')}
               className="w-full py-3 px-4 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 to-cyan-400 text-slate-950 hover:brightness-110 shadow-cyan-glow transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <Box className="w-4 h-4 text-slate-950 fill-current" />
-              <span>Launch 3D Free-Roaming Walkthrough</span>
+              <span>Launch Full VR Walkthrough</span>
             </button>
           </div>
 
-          {/* Quick Rooms Tour Card */}
+          {/* Quick Real Room POIs Card */}
           <div className="p-5 rounded-3xl bg-[#0B0F19]/90 backdrop-blur-xl border border-cyan-500/30 space-y-3 shadow-xl">
             <div className="flex items-center justify-between text-xs font-mono">
-              <span className="font-bold text-cyan-400">EXPLORE ROOMS IN 3D</span>
-              <span className="text-[10px] text-slate-400">DIRECT ACCESS</span>
+              <span className="font-bold text-cyan-400">SCANNED ROOM LANDMARKS</span>
+              <span className="text-[10px] text-slate-400">1:1 CALIBRATED</span>
             </div>
 
             <div className="space-y-2">
-              <button
-                onClick={() => setActiveSection('twin')}
-                className="w-full p-2.5 rounded-xl bg-[#111827] hover:bg-[#172033] border border-[#1F293D] hover:border-cyan-500/50 transition-colors flex items-center justify-between text-left group cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 group-hover:scale-105 transition-transform">
-                    <Box className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-slate-200 group-hover:text-cyan-300">
-                      Living Room & Foyer
+              {building.pois.slice(0, 3).map((poi) => (
+                <button
+                  key={poi.id}
+                  type="button"
+                  onClick={() => setActiveSection('explore')}
+                  className="w-full p-2.5 rounded-xl bg-[#111827] hover:bg-[#172033] border border-[#1F293D] hover:border-cyan-500/50 transition-colors flex items-center justify-between text-left group cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 group-hover:scale-105 transition-transform flex-shrink-0">
+                      <Box className="w-4 h-4" />
                     </div>
-                    <div className="text-[10px] text-slate-400 font-mono">
-                      Floor 1 • 24.5 sq.m • Smart TV & Lounge
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400" />
-              </button>
-
-              <button
-                onClick={() => setActiveSection('twin')}
-                className="w-full p-2.5 rounded-xl bg-[#111827] hover:bg-[#172033] border border-[#1F293D] hover:border-violet-500/50 transition-colors flex items-center justify-between text-left group cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-violet-500/10 border border-violet-500/30 flex items-center justify-center text-violet-400 group-hover:scale-105 transition-transform">
-                    <Box className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-slate-200 group-hover:text-violet-300">
-                      Bedroom & Balcony Terrace
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-mono">
-                      Floor 1 • 18.2 sq.m • Garden View
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-200 group-hover:text-cyan-300 truncate">
+                        {poi.name}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono truncate">
+                        {poi.room_number} • ({poi.coordinates.x}m, {poi.coordinates.z}m)
+                      </div>
                     </div>
                   </div>
-                </div>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-violet-400" />
-              </button>
-
-              <button
-                onClick={() => setActiveSection('scan')}
-                className="w-full p-2.5 rounded-xl bg-[#111827] hover:bg-[#172033] border border-[#1F293D] hover:border-cyan-500/50 transition-colors flex items-center justify-between text-left group cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform">
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-slate-200 group-hover:text-emerald-300">
-                      Scan Space (9-Stage SfM)
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-mono">
-                      Smartphone Video to 3D Mesh
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400" />
-              </button>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 flex-shrink-0" />
+                </button>
+              ))}
             </div>
           </div>
         </div>

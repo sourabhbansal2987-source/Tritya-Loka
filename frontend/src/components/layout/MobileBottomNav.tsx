@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   LayoutDashboard,
-  ScanLine,
   Box,
+  Navigation,
+  Compass,
   Menu,
 } from 'lucide-react';
 import { useAppStore, MainSection } from '../../store/useAppStore';
@@ -15,9 +16,10 @@ export const MobileBottomNav: React.FC = () => {
   } = useAppStore();
 
   const mainTabs: Array<{ id: MainSection; label: string; icon: React.ElementType }> = [
-    { id: 'dashboard', label: 'Command Center', icon: LayoutDashboard },
-    { id: 'scan', label: 'Scan (SfM)', icon: ScanLine },
-    { id: 'twin', label: '3D Free-Roam', icon: Box },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'twin', label: '3D Twin', icon: Box },
+    { id: 'navigation', label: 'A* Path', icon: Navigation },
+    { id: 'explore', label: 'POIs', icon: Compass },
   ];
 
   return (

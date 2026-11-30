@@ -28,25 +28,44 @@ import {
   Film,
   Image as ImageIcon,
   FolderUp,
-  Maximize2
+  Maximize2,
+  Cloud
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { uploadVideoForReconstruction, pollReconstructionJob, BACKEND_URL } from '../../services/api';
+
+type ReconstructionProvider = 'kiri' | 'makesplat' | 'local';
+
+const normalizeModelUrl = (url?: string | null): string | undefined => {
+  if (!url) return undefined;
+  if (url.startsWith('/api/')) return `${BACKEND_URL}${url}`;
+  return url;
+};
 
 export const ScanSpaceView: React.FC = () => {
   const {
     jobs,
     activeJob,
+    setActiveJob,
+    upsertJob,
+    setActiveModelUrl,
+    setTwinDisplayType,
     startReconstructionJob,
     setActiveSection,
     setSelectedFloorId,
+    building
   } = useAppStore();
 
   const [selectedMethod, setSelectedMethod] = useState<'video' | 'images' | 'camera' | 'sample'>('video');
-  const [venueName, setVenueName] = useState('IIT Bombay - Innovation Complex');
+  const [engineProvider, setEngineProvider] = useState<ReconstructionProvider>('kiri');
+  const [venueName, setVenueName] = useState(building.name || 'Resident Apartment Space');
   const [fileCount, setFileCount] = useState(140);
   const [isSopModalOpen, setIsSopModalOpen] = useState(false);
   const [isCompletionModalOpen, setIsCompletionModalOpen] = useState(false);
   const [autoLaunchCountdown, setAutoLaunchCountdown] = useState<number | null>(null);
+  const [isUploadingCloud, setIsUploadingCloud] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const handleLoadSampleVideo = () => {
     setVideoFile(null);
@@ -55,7 +74,7 @@ export const ScanSpaceView: React.FC = () => {
     setVideoResolution('1280x720 (4K Scan Stream)');
     setVideoSizeMb(1.33);
     setFileCount(180);
-    setVenueName('IIT Bombay - Innovation Complex (SOP Scan)');
+    setVenueName(`${building.name} (SOP Scan)`);
   };
 
   // Video Upload State
@@ -97,10 +116,14 @@ export const ScanSpaceView: React.FC = () => {
 
   const allChecked = Object.values(checklist).every(Boolean);
 
-  // Clean up camera stream on unmount
+  // Clean up camera stream and polling timers on unmount
   useEffect(() => {
     return () => {
       stopCamera();
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       photoPreviews.forEach((url) => URL.revokeObjectURL(url));
     };
@@ -122,10 +145,13 @@ export const ScanSpaceView: React.FC = () => {
   // Auto-prompt and launch simulation when job reaches 100% completed
   useEffect(() => {
     if (activeJob && activeJob.status === 'completed') {
+      const targetModel = normalizeModelUrl(activeJob.output_model_url) || '/models/trityalok_scan_clean.glb';
+      setActiveModelUrl(targetModel);
+      setTwinDisplayType('scan');
       setIsCompletionModalOpen(true);
       setAutoLaunchCountdown(4);
     }
-  }, [activeJob?.status]);
+  }, [activeJob?.status, activeJob?.output_model_url, setActiveModelUrl, setTwinDisplayType]);
 
   useEffect(() => {
     if (autoLaunchCountdown === null) return;
@@ -288,7 +314,9 @@ export const ScanSpaceView: React.FC = () => {
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: 'video/webm' });
         const recordedUrl = URL.createObjectURL(blob);
+        const recordedFile = new File([blob], `live_capture_${Date.now()}.webm`, { type: 'video/webm' });
         const recordedSizeMb = Math.round((blob.size / (1024 * 1024)) * 10) / 10;
+        setVideoFile(recordedFile);
         setVideoUrl(recordedUrl);
         setVideoSizeMb(Math.max(1.2, recordedSizeMb));
         setVideoDuration(recordingSeconds || 12);
@@ -346,14 +374,80 @@ export const ScanSpaceView: React.FC = () => {
     setIsCameraActive(true);
   };
 
-  // Launch Reconstruction
-  const handleStartScan = () => {
+  // Launch Reconstruction (Cloud 3DGS when real video selected, calibrated twin locally)
+  const handleStartScan = async () => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    setUploadError(null);
+
+    if (selectedMethod === 'video' && videoFile && engineProvider !== 'local') {
+      setIsUploadingCloud(true);
+      try {
+        const initialJob = await uploadVideoForReconstruction(
+          videoFile,
+          venueName.trim() || building.name,
+          engineProvider
+        );
+        const normalizedInit = {
+          ...initialJob,
+          output_model_url: normalizeModelUrl(initialJob.output_model_url),
+        };
+        upsertJob(normalizedInit);
+        setActiveJob(normalizedInit);
+        setIsUploadingCloud(false);
+
+        if (normalizedInit.status !== 'completed' && normalizedInit.status !== 'failed') {
+          pollTimerRef.current = setInterval(async () => {
+            try {
+              const latest = await pollReconstructionJob(normalizedInit.id);
+              const normalized = {
+                ...latest,
+                output_model_url: normalizeModelUrl(latest.output_model_url),
+              };
+              upsertJob(normalized);
+              setActiveJob(normalized);
+
+              if (normalized.status === 'completed') {
+                if (pollTimerRef.current) {
+                  clearInterval(pollTimerRef.current);
+                  pollTimerRef.current = null;
+                }
+                if (normalized.output_model_url) {
+                  setActiveModelUrl(normalized.output_model_url);
+                  setTwinDisplayType('scan');
+                }
+              } else if (normalized.status === 'failed') {
+                if (pollTimerRef.current) {
+                  clearInterval(pollTimerRef.current);
+                  pollTimerRef.current = null;
+                }
+                setUploadError(
+                  `${engineProvider.toUpperCase()} cloud job failed (${normalized.current_stage}). For short clips under 25s use KIRI Engine or Local Calibrated Twin.`
+                );
+              }
+            } catch (pollErr: any) {
+              console.warn('Cloud poll retry:', pollErr);
+            }
+          }, 2500);
+        }
+        return;
+      } catch (err: any) {
+        setIsUploadingCloud(false);
+        setUploadError(
+          `${err?.message || 'Cloud upload failed'}. Ensure FastAPI backend (:8000) is running or switch to Local Calibrated Twin.`
+        );
+        return;
+      }
+    }
+
     let finalType: 'video' | 'images' | 'sample' = 'sample';
-    let sizeMb = 145.0;
+    let sizeMb = 26.5;
 
     if (selectedMethod === 'video') {
       finalType = 'video';
-      sizeMb = videoSizeMb || 45.0;
+      sizeMb = videoSizeMb || 26.5;
     } else if (selectedMethod === 'images') {
       finalType = 'images';
       sizeMb = photosTotalSizeMb || 32.0;
@@ -362,7 +456,7 @@ export const ScanSpaceView: React.FC = () => {
       sizeMb = 28.5;
     }
 
-    startReconstructionJob(venueName, finalType, fileCount, sizeMb, videoUrl || undefined);
+    startReconstructionJob(venueName, finalType, fileCount, sizeMb, '/models/trityalok_scan_clean.glb');
   };
 
   const currentJob = activeJob || jobs[0];
@@ -387,8 +481,8 @@ export const ScanSpaceView: React.FC = () => {
       />
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1.5">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
               STRUCTURE FROM MOTION (SfM) • 3D GAUSSIAN SPLATTING
@@ -405,10 +499,10 @@ export const ScanSpaceView: React.FC = () => {
         <button
           type="button"
           onClick={() => setIsSopModalOpen(true)}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500/20 to-blue-500/20 border border-cyan-400/40 hover:border-cyan-400 text-cyan-300 text-xs font-bold shadow-cyan-glow transition-all whitespace-nowrap self-start sm:self-auto cursor-pointer"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500/20 to-blue-500/20 border border-cyan-400/40 hover:border-cyan-400 text-cyan-300 text-xs font-bold shadow-cyan-glow transition-all whitespace-nowrap shrink-0 self-start lg:self-auto cursor-pointer"
         >
           <FileText className="w-4 h-4 text-cyan-400" />
-          <span>📋 View Standard Operating Procedure (SOP)</span>
+          <span>Capture SOP Guide</span>
         </button>
       </div>
 
@@ -508,8 +602,8 @@ export const ScanSpaceView: React.FC = () => {
                 onClick={() => {
                   setSelectedMethod('sample');
                   stopCamera();
-                  setVenueName('IIT Bombay - Innovation Complex');
-                  setFileCount(1420);
+                  setVenueName(building.name);
+                  setFileCount(240);
                 }}
                 className={`p-4 rounded-2xl border text-left transition-all ${
                   selectedMethod === 'sample'
@@ -520,7 +614,7 @@ export const ScanSpaceView: React.FC = () => {
                 <Box className="w-5 h-5 text-cyan-400 mb-2" />
                 <div className="text-xs font-bold text-white">Preloaded Dataset</div>
                 <div className="text-[11px] text-slate-400 mt-1">
-                  IIT Bombay benchmark 3D complex
+                  {building.name} verified benchmark
                 </div>
               </button>
             </div>
@@ -896,9 +990,51 @@ export const ScanSpaceView: React.FC = () => {
                 type="text"
                 value={venueName}
                 onChange={(e) => setVenueName(e.target.value)}
-                placeholder="e.g. IIT Bombay - Computer Vision Lab"
+                placeholder="e.g. Resident Apartment Space — Main Room"
                 className="w-full px-4 py-2.5 rounded-xl bg-[#111827] border border-[#1F293D] text-xs text-slate-200 focus:outline-none focus:border-cyan-400 font-sans"
               />
+            </div>
+
+            {/* Cloud 3DGS Reconstruction Engine Selector */}
+            <div className="space-y-2 pt-2">
+              <label className="text-xs font-mono text-slate-400 font-bold flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Cloud className="w-3.5 h-3.5 text-cyan-400" />
+                  3DGS ENGINE BACKEND
+                </span>
+                <span className="text-[10px] text-emerald-400 font-normal">
+                  Real Cloud Splat (.ply) or Local Twin
+                </span>
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'kiri' as const, label: 'KIRI Engine 3DGS', sub: 'Cloud .PLY • Live Key' },
+                  { id: 'makesplat' as const, label: 'MakeSplat 3DGS', sub: '25s+ Video • R2 Cloud' },
+                  { id: 'local' as const, label: 'Calibrated Twin', sub: 'Instant Local Room' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setEngineProvider(opt.id);
+                      setUploadError(null);
+                    }}
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      engineProvider === opt.id
+                        ? 'bg-cyan-500/15 border-cyan-400 text-cyan-200 shadow-cyan-glow'
+                        : 'bg-[#111827] border-[#1F293D] text-slate-400 hover:text-slate-200 hover:border-slate-500'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold truncate">{opt.label}</div>
+                    <div className="text-[9px] font-mono text-slate-400 truncate mt-0.5">{opt.sub}</div>
+                  </button>
+                ))}
+              </div>
+              {engineProvider === 'makesplat' && (
+                <p className="text-[10px] font-mono text-amber-300/90">
+                  Note: MakeSplat requires slow walkthrough videos (~25-45s+); short 6s sample clips will be rejected by MakeSplat (`too_short`) — use KIRI or Calibrated Twin for short clips.
+                </p>
+              )}
             </div>
           </div>
 
@@ -955,18 +1091,35 @@ export const ScanSpaceView: React.FC = () => {
               ))}
             </div>
 
+            {uploadError && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+                <span>{uploadError}</span>
+              </div>
+            )}
+
             {/* Launch Button */}
             <button
+              type="button"
               onClick={handleStartScan}
-              disabled={!allChecked}
+              disabled={!allChecked || isUploadingCloud}
               className={`w-full py-3.5 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all ${
-                allChecked
+                allChecked && !isUploadingCloud
                   ? 'bg-gradient-to-r from-cyan-500 to-violet-600 text-white shadow-cyan-glow hover:brightness-110 cursor-pointer'
                   : 'bg-[#111827] text-slate-500 cursor-not-allowed border border-[#1F293D]'
               }`}
             >
-              <Sparkles className="w-4 h-4" />
-              <span>Launch 3D Reconstruction Pipeline ({fileCount} Frames)</span>
+              {isUploadingCloud ? (
+                <>
+                  <RotateCw className="w-4 h-4 animate-spin" />
+                  <span>Uploading Video to {engineProvider.toUpperCase()} 3DGS Cloud...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4" />
+                  <span>Launch 3D Reconstruction Pipeline ({fileCount} Frames)</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -1099,10 +1252,10 @@ export const ScanSpaceView: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white">
-                    Standard Operating Procedure (SOP) • Indoor 3D Reconstruction
+                    Standard Operating Procedure (SOP) • Multi-Room 3D Capture
                   </h3>
                   <p className="text-xs font-mono text-cyan-400">
-                    Techfest IIT Bombay — Namma Space Round 1 Protocol
+                    Techfest IIT Bombay — Namma Space Round 2 Reproducible Protocol
                   </p>
                 </div>
               </div>
@@ -1137,9 +1290,9 @@ export const ScanSpaceView: React.FC = () => {
                     <span>Phase 1: Environment Preparation</span>
                   </div>
                   <ul className="list-disc pl-5 space-y-1 text-slate-400">
-                    <li><strong className="text-slate-200">Lighting:</strong> Maintain continuous uniform illumination &gt; 350 lux across rooms.</li>
-                    <li><strong className="text-slate-200">Reflective Surfaces:</strong> Close window blinds to eliminate direct sun glare; affix painter's tape markers to large clear mirrors or featureless glass.</li>
-                    <li><strong className="text-slate-200">Occlusion Clearing:</strong> Remove transient obstacles (pets, rolling chairs, active vacuum) from primary walkways.</li>
+                    <li><strong className="text-slate-200">Lighting:</strong> Diffuse daylight (curtains half-open) + all overhead lights ON (&gt; 150–350 lux); avoid dark shadows or blown-out glare.</li>
+                    <li><strong className="text-slate-200">Doors &amp; Mirrors:</strong> Prop interior doors fully open between rooms; cover large mirrors &amp; remove people/pets.</li>
+                    <li><strong className="text-slate-200">2D Floor Plan:</strong> Draw top-view sketch per floor with tape-measured lengths (cm) &amp; photograph overhead.</li>
                   </ul>
                 </div>
 
@@ -1147,12 +1300,12 @@ export const ScanSpaceView: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-[#111827] border border-[#1F293D] space-y-2">
                   <div className="flex items-center gap-2 font-bold text-white">
                     <span className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center text-xs font-mono">2</span>
-                    <span>Phase 2: Hardware & Camera Calibration</span>
+                    <span>Phase 2: Device, Lens &amp; Camera Lock</span>
                   </div>
                   <ul className="list-disc pl-5 space-y-1 text-slate-400">
-                    <li><strong className="text-slate-200">Resolution & FPS:</strong> 4K UHD (3840×2160) @ 60 FPS or 1080p @ 60 FPS.</li>
-                    <li><strong className="text-slate-200">AE/AF Lock:</strong> Pre-lock exposure and focal distance to infinity to prevent photometric flicker across frames.</li>
-                    <li><strong className="text-slate-200">Shutter Speed:</strong> Ensure fast exposure (1/120s or faster) to eliminate motion blur during walking.</li>
+                    <li><strong className="text-slate-200">Device &amp; Lens:</strong> Any smartphone ≥ 12 MP using 1x main wide lens (24–28mm eq.); strictly avoid 0.5x ultra-wide radial distortion.</li>
+                    <li><strong className="text-slate-200">Video Format:</strong> 4K (3840×2160) @ 30/60 FPS, landscape orientation, OIS ON.</li>
+                    <li><strong className="text-slate-200">Locks &amp; Toggles:</strong> Lock AE/AF/AWB on mid-grey wall; turn HDR video, filters &amp; Action stabilization OFF.</li>
                   </ul>
                 </div>
 
@@ -1160,12 +1313,12 @@ export const ScanSpaceView: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-[#111827] border border-[#1F293D] space-y-2">
                   <div className="flex items-center gap-2 font-bold text-white">
                     <span className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center text-xs font-mono">3</span>
-                    <span>Phase 3: Serpentine Trajectory & Overlap</span>
+                    <span>Phase 3: 4-Pass Movement &amp; Corners</span>
                   </div>
                   <ul className="list-disc pl-5 space-y-1 text-slate-400">
-                    <li><strong className="text-slate-200">Walking Velocity:</strong> Steady pace ≤ 0.5 m/s with a stabilized two-handed grip.</li>
-                    <li><strong className="text-slate-200">Forward Overlap:</strong> ≥ 75% overlap between consecutive extracted frames (1 fps or 2 fps keyframing).</li>
-                    <li><strong className="text-slate-200">Lateral Sidelap:</strong> 60%–70% overlap between adjacent corridor or room swaths.</li>
+                    <li><strong className="text-slate-200">a. Perimeter Loop:</strong> Walk clockwise 0.8 m from walls at chest height (1.3 m), level (0° pitch), ≤ 0.35 m/s.</li>
+                    <li><strong className="text-slate-200">b. Corners &amp; Low Pass:</strong> Pause at every corner (4s 90° sweep across Wall A→B) + anticlockwise waist pass (0.8 m, -30° down) for floor/furniture legs.</li>
+                    <li><strong className="text-slate-200">c. Center Spin &amp; Overlap:</strong> 15s slow 360° turn (&lt; 30°/s pan) achieving ≥ 70–78% frame overlap and ≥ 3 views per corner.</li>
                   </ul>
                 </div>
 
@@ -1173,11 +1326,11 @@ export const ScanSpaceView: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-[#111827] border border-[#1F293D] space-y-2">
                   <div className="flex items-center gap-2 font-bold text-white">
                     <span className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center text-xs font-mono">4</span>
-                    <span>Phase 4: Multi-Angle Loops & Closure</span>
+                    <span>Phase 4: Multi-Room Sequence &amp; Naming</span>
                   </div>
                   <ul className="list-disc pl-5 space-y-1 text-slate-400">
-                    <li><strong className="text-slate-200">Multi-Pitch Swaths:</strong> Capture 3 vertical tilts: level (0°), upward (+20° for ceilings/fixtures), downward (-20° for floor thresholds).</li>
-                    <li><strong className="text-slate-200">Loop Closure:</strong> Return the camera trajectory to the exact initial starting point to bind bundle adjustment drift (&lt; 0.6 cm drift).</li>
+                    <li><strong className="text-slate-200">Doorway Bridge:</strong> End every room video by walking 3s straight through the doorway into the corridor/next room; start next video at the same doorway overlap.</li>
+                    <li><strong className="text-slate-200">Raw Naming &amp; Stairs:</strong> Save unedited files as <code className="text-cyan-300">R01_GF_Room.mp4</code>, stairs separately (~1 step/s), and log every file in <code className="text-cyan-300">capture_log.csv</code>.</li>
                   </ul>
                 </div>
               </div>
@@ -1186,10 +1339,10 @@ export const ScanSpaceView: React.FC = () => {
               <div className="p-4 rounded-2xl bg-[#111827] border border-[#1F293D] space-y-2">
                 <div className="flex items-center gap-2 font-bold text-white">
                   <span className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center text-xs font-mono">5</span>
-                  <span>Phase 5: Physical Ground Truth Laser Verification</span>
+                  <span>Phase 5: Metric Verification &amp; In-App Tape Check</span>
                 </div>
                 <p className="text-slate-400">
-                  Measure 3 physical control dimensions using a handheld laser tape measure (e.g., standard doorway 91.4 cm, main corridor length 14.20 m, ceiling clearance 2.74 m). Compare reconstructed mesh bounding box against laser values to verify Mean Absolute Error (MAE) ≤ 0.62 cm.
+                  Measure wall spans &amp; doorway width in centimeters with a physical tape or laser measure, record them on your floor plan sketch, and cross-check inside the TrityaLok 3D viewer using the interactive <strong className="text-emerald-300">Measure</strong> tape tool and <strong className="text-cyan-300">1:1 Overlay</strong> mode.
                 </p>
               </div>
 

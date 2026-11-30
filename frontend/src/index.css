@@ -33,7 +33,7 @@
 }
 
 html, body {
-  TrityaLokin: 0;
+  margin: 0;
   padding: 0;
   background-color: #070A0F;
   color: #F1F5F9;
@@ -42,6 +42,20 @@ html, body {
   height: 100%;
   width: 100%;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Accessibility: keyboard focus rings & reduced motion support */
+*:focus-visible {
+  outline: 2px solid #00F2FE;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Custom technical scrollbar */

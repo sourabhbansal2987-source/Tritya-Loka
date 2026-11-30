@@ -1,8 +1,11 @@
 {
   "name": "trityalok-workspace-root",
   "private": true,
-  "description": "Root configuration for Render deployment compatibility",
+  "description": "Root configuration for TrityaLok Techfest IIT Bombay",
   "scripts": {
-    "build": "npm --prefix frontend install && npm --prefix frontend run build"
+    "dev": "npm --prefix frontend run dev",
+    "start": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend install && npm --prefix frontend run build",
+    "server": "python backend/main.py"
   }
 }

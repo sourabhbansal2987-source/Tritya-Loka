@@ -53,26 +53,26 @@ export const TechSpecsDrawer: React.FC = () => {
           </span>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-slate-900 border border-surface-border space-y-1">
-              <div className="text-cyan-400 font-bold font-mono">ROUND 1 (Oct 2026)</div>
+              <div className="text-cyan-400 font-bold font-mono">ROUND 1 (Completed)</div>
               <div className="font-semibold text-slate-200">3D Reconstruction + Roaming</div>
               <div className="text-[11px] text-slate-400">
-                Working WebGL 3D viewer, free FPS/Orbit exploration, procedural multi-floor building model, submission abstract.
+                Smartphone photogrammetry &amp; 3DGS viewer, denoised mesh (123k verts, 2K sRGB), Interior/Dollhouse/VR Walk exploration.
               </div>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-900 border border-surface-border space-y-1">
-              <div className="text-violet-400 font-bold font-mono">ROUND 2</div>
-              <div className="font-semibold text-slate-200">POI Search + Obstacle A*</div>
+              <div className="text-violet-400 font-bold font-mono">ROUND 2 (Current Build)</div>
+              <div className="font-semibold text-slate-200">POIs, Minimap &amp; Obstacle A*</div>
               <div className="text-[11px] text-slate-400">
-                12 searchable POIs, dynamic corridor blockages, real-time A* pathfinding, multi-floor transitions via stairs & elevator.
+                6 calibrated room POIs + custom +Pin POI, 1:1 CAD Overlay Compare, Live 2D Minimap, Metric Tape Measure, dynamic A* rerouting.
               </div>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-900 border border-surface-border space-y-1">
-              <div className="text-emerald-400 font-bold font-mono">ROUND 3 (IIT Bombay)</div>
-              <div className="font-semibold text-slate-200">Live Venue Capture + Q&A</div>
+              <div className="text-emerald-400 font-bold font-mono">CLOUD + LOCAL PIPELINE</div>
+              <div className="font-semibold text-slate-200">3DGS Engine &amp; Licensing</div>
               <div className="text-[11px] text-slate-400">
-                On-site smartphone video capture, fast 9-stage reconstruction telemetry, live AR navigation HUD, AI spatial assistant.
+                Commercial-safe open-source stack (MIT / BSD-3 / Apache-2.0) + optional KIRI Engine / MakeSplat 3DGS video-to-PLY cloud API.
               </div>
             </div>
           </div>
@@ -81,7 +81,7 @@ export const TechSpecsDrawer: React.FC = () => {
         {/* Technical Architecture Stack */}
         <div className="space-y-3">
           <span className="text-xs font-mono font-bold text-cyan-400 uppercase tracking-wider block">
-            Architectural Modules & Data Pipelines
+            Architectural Modules &amp; Commercial Licensing Compliance
           </span>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -89,14 +89,13 @@ export const TechSpecsDrawer: React.FC = () => {
             <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
               <div className="flex items-center gap-2 font-bold text-slate-200">
                 <Box className="w-4 h-4 text-cyan-400" />
-                <span>Frontend 3D Digital Twin Viewer</span>
+                <span>Frontend 3D Digital Twin Viewer (MIT)</span>
               </div>
               <ul className="text-slate-400 space-y-1 text-[11px]">
-                <li>• React 19 + TypeScript + Vite + Tailwind CSS</li>
-                <li>• Three.js + @react-three/fiber + @react-three/drei</li>
-                <li>• First-person WASD + pointer-lock mouse look</li>
-                <li>• 2D Top-down orthographic floor plan toggle</li>
-                <li>• Multi-floor layer culling (Ground Floor vs Level 2)</li>
+                <li>• React 19, TypeScript, Vite, Tailwind CSS (MIT License)</li>
+                <li>• Three.js, @react-three/fiber, @react-three/drei (MIT)</li>
+                <li>• @mkkellogg/gaussian-splats-3d .ply/.splat viewer (MIT)</li>
+                <li>• Live 2D Minimap, 1:1 Scan/CAD Overlay, 3D Tape Measure</li>
               </ul>
             </div>
 
@@ -104,14 +103,13 @@ export const TechSpecsDrawer: React.FC = () => {
             <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
               <div className="flex items-center gap-2 font-bold text-slate-200">
                 <Layers className="w-4 h-4 text-violet-400" />
-                <span>Modular 3D Reconstruction Core</span>
+                <span>Reconstruction, Backend &amp; A* Core</span>
               </div>
               <ul className="text-slate-400 space-y-1 text-[11px]">
-                <li>• COLMAP Structure from Motion (SfM) camera pose estimation</li>
-                <li>• Open3D dense stereo point-cloud generation</li>
-                <li>• 3D Gaussian Splatting (30,000 optimization iterations)</li>
-                <li>• Screened Poisson surface reconstruction & texture atlas</li>
-                <li>• Draco-compressed glTF/GLB web distribution</li>
+                <li>• FastAPI &amp; Pydantic backend (MIT License)</li>
+                <li>• Custom mesh cleaner: connected-component shard pruning + 2K sRGB repack</li>
+                <li>• Cloud 3DGS APIs: KIRI Engine Open API &amp; MakeSplat REST API (Commercial Terms)</li>
+                <li>• Zero non-commercial weights (excludes INRIA 3DGS / DUSt3R weights)</li>
               </ul>
             </div>
 
@@ -119,28 +117,26 @@ export const TechSpecsDrawer: React.FC = () => {
             <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
               <div className="flex items-center gap-2 font-bold text-slate-200">
                 <Route className="w-4 h-4 text-emerald-400" />
-                <span>Obstacle-Aware Graph Pathfinding</span>
+                <span>Obstacle-Aware A* &amp; Spatial Grounding</span>
               </div>
               <ul className="text-slate-400 space-y-1 text-[11px]">
-                <li>• Topological Navigation Graph (Nodes & Directed Edges)</li>
-                <li>• A* Algorithm with 3D Euclidean heuristic function</li>
-                <li>• Dynamic edge blockage detection (maintenance hazards)</li>
-                <li>• Multi-floor vertical transitions (stairs vs elevator)</li>
-                <li>• Turn-by-turn angle calculation in XZ plane</li>
+                <li>• Original A* 3D NavMesh engine (Python + TypeScript parity)</li>
+                <li>• Real-time edge blocking &amp; obstacle hazard rerouting</li>
+                <li>• Deterministic keyword spatial Q&amp;A grounded strictly in room POIs</li>
+                <li>• Web Speech API synthesis for accessible guidance</li>
               </ul>
             </div>
 
-            {/* 4. AI & AR Interface */}
-            <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
-              <div className="flex items-center gap-2 font-bold text-slate-200">
-                <Bot className="w-4 h-4 text-amber-400" />
-                <span>AI Assistant & Simulated AR</span>
+            {/* 4. API vs GPU Cost Analysis */}
+            <div className="p-4 rounded-xl bg-surface-elevated border border-amber-500/30 space-y-2">
+              <div className="flex items-center gap-2 font-bold text-amber-300">
+                <Sparkles className="w-4 h-4 text-amber-400" />
+                <span>API vs Own GPU Cost Analysis</span>
               </div>
               <ul className="text-slate-400 space-y-1 text-[11px]">
-                <li>• NEXUS Natural-language spatial intent parser</li>
-                <li>• Web Speech API speech-to-text & speech synthesis</li>
-                <li>• Grounded building knowledge base (zero hallucinations)</li>
-                <li>• Simulated WebXR 6-DoF camera HUD with turn arrows</li>
+                <li>• <strong>Cloud API (KIRI / MakeSplat):</strong> ~₹15–₹45 ($0.20–$0.55) per room scan, ₹0 idle capex, ideal for MVP &amp; bursts (&lt; 90 scans/mo).</li>
+                <li>• <strong>Rented GPU (RunPod RTX 4090):</strong> ~₹35–₹55/hr (~₹20/room @ 25 min), flexible batch queue, ~38–40 scans break-even.</li>
+                <li>• <strong>Own GPU Server (RTX 4090 rig ~₹2.2L):</strong> Lowest unit electricity cost (~₹4/scan), break-even vs cloud at ~5,000+ scans.</li>
               </ul>
             </div>
           </div>

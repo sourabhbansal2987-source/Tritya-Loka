@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { TrityaLokLogo } from '../common/TrityaLokLogo';
-import { AVAILABLE_BUILDINGS } from '../../data/sampleBuildingData';
+import { AVAILABLE_BUILDINGS, formatZoneCategory } from '../../data/sampleBuildingData';
 
 export const Header: React.FC = () => {
   const {
@@ -66,7 +66,7 @@ export const Header: React.FC = () => {
       </div>
 
       {/* Search Bar with Auto-Suggestions */}
-      <div ref={searchRef} className="relative flex-1 max-w-xl">
+      <div ref={searchRef} className="relative flex-1 min-w-[160px] sm:min-w-[230px] max-w-md">
         <div className="relative group">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-cyan-400 transition-colors" />
           <input
@@ -77,7 +77,7 @@ export const Header: React.FC = () => {
               setIsSearchOpen(true);
             }}
             onFocus={() => setIsSearchOpen(true)}
-            placeholder="Search reconstructed rooms (e.g. Living Room, Workstation, Balcony)..."
+            placeholder="Search Bed, Desk, TV Wall..."
             className="w-full pl-9 sm:pl-10 pr-9 sm:pr-10 py-2 sm:py-2.5 rounded-xl bg-[#111827]/90 border border-[#1F293D] text-[11px] sm:text-xs font-medium text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 shadow-inner transition-all"
           />
           {searchQuery && (
@@ -114,7 +114,7 @@ export const Header: React.FC = () => {
                           {room.name}
                         </div>
                         <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5 font-mono">
-                          <span className="text-cyan-400 font-semibold">{room.category}</span>
+                          <span className="text-cyan-400 font-semibold">{formatZoneCategory(room.category)}</span>
                           {room.area_sqm > 0 && (
                             <>
                               <span>•</span>
@@ -130,7 +130,7 @@ export const Header: React.FC = () => {
               </div>
             ) : (
               <div className="p-6 text-center text-xs text-slate-400">
-                No matching room found for <span className="text-cyan-300 font-bold">"{searchQuery}"</span>. Try searching for "Living Room", "Bed Room", "Kitchen", or "Workstation".
+                No matching zone found for <span className="text-cyan-300 font-bold">"{searchQuery}"</span>. Try searching for "Bed", "Desk", "Doorway", or "Wall".
               </div>
             )}
           </div>
@@ -138,20 +138,20 @@ export const Header: React.FC = () => {
       </div>
 
       {/* Right Controls & Quick Actions */}
-      <div className="flex items-center gap-1.5 sm:gap-3">
-        {/* Building Selector Dropdown (Resident Home Space vs IITB Complex) */}
-        <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-[#111827]/90 border border-cyan-500/30 text-[11px] sm:text-xs font-mono text-slate-200 shadow-sm max-w-[140px] sm:max-w-[220px] md:max-w-none">
+      <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+        {/* Building Selector Dropdown */}
+        <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-[#111827]/90 border border-cyan-500/30 text-[11px] sm:text-xs font-mono text-slate-200 shadow-sm min-w-0 max-w-[165px] sm:max-w-[235px] lg:max-w-[280px]">
           <BuildingIcon className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
           <select
             value={building.id}
             onChange={(e) => {
-              const selected = AVAILABLE_BUILDINGS.find((b) => b.id === e.target.value);
+              const selected = AVAILABLE_BUILDINGS.find((b: any) => b.id === e.target.value);
               if (selected) setBuilding(selected);
             }}
             aria-label="Select Active Building Environment"
             className="bg-transparent text-[11px] sm:text-xs font-semibold text-cyan-300 focus:outline-none cursor-pointer border-none truncate"
           >
-            {AVAILABLE_BUILDINGS.map((b) => (
+            {AVAILABLE_BUILDINGS.map((b: any) => (
               <option key={b.id} value={b.id} className="bg-[#0B0F19] text-slate-200 font-sans">
                 {b.name}
               </option>

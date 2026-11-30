@@ -10,11 +10,16 @@ import {
   ViewMode
 } from '../types';
 import { SAMPLE_BUILDING_DATA, HOME_APARTMENT_DATA } from '../data/sampleBuildingData';
+import { calculateAStarRoute } from '../services/pathfinding';
 
 export type MainSection =
   | 'dashboard'
-  | 'scan'
-  | 'twin';
+  | 'twin'
+  | 'navigation'
+  | 'explore'
+  | 'assistant'
+  | 'intelligence'
+  | 'scan';
 
 export interface ChatMessage {
   id: string;
@@ -41,6 +46,10 @@ interface AppState {
   // View & 3D viewport settings
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+  twinDisplayType: 'scan' | 'cad' | 'overlay';
+  setTwinDisplayType: (type: 'scan' | 'cad' | 'overlay') => void;
+  activeModelUrl: string;
+  setActiveModelUrl: (url: string) => void;
   controlsMode: 'orbit' | 'firstPerson';
   setControlsMode: (mode: 'orbit' | 'firstPerson') => void;
   lightingMode: 'cyber' | 'daylight' | 'cad';
@@ -93,12 +102,15 @@ interface AppState {
   isPlayingAnimation: boolean;
   setIsPlayingAnimation: (val: boolean) => void;
 
-  // Obstacle management
+  // Obstacle & POI management
   toggleObstacle: (obstacleId: string) => void;
+  addCustomPoi: (poi: POI) => void;
 
   // Reconstruction pipeline state
   jobs: ReconstructionJob[];
   activeJob: ReconstructionJob | null;
+  setActiveJob: (job: ReconstructionJob | null) => void;
+  upsertJob: (job: ReconstructionJob) => void;
   startReconstructionJob: (
     name: string,
     type: 'video' | 'images' | 'sample',
@@ -165,6 +177,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   viewMode: 'explore',
   setViewMode: (mode) => set({ viewMode: mode }),
+  twinDisplayType: 'scan',
+  setTwinDisplayType: (type) => set({ twinDisplayType: type }),
+  activeModelUrl: './models/trityalok_scan_clean.glb',
+  setActiveModelUrl: (url) => set({ activeModelUrl: url }),
   controlsMode: 'orbit',
   setControlsMode: (mode) => set({ controlsMode: mode }),
   lightingMode: 'cyber',
@@ -190,9 +206,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedRoom: null,
   setSelectedRoom: (room) => set({ selectedRoom: room }),
 
-  startNodeId: 'n_f1_entrance',
+  startNodeId: 'node_entrance',
   setStartNodeId: (nodeId) => set({ startNodeId: nodeId }),
-  destinationPoiId: 'poi_computer_lab',
+  destinationPoiId: 'poi_workstation',
   setDestinationPoiId: (poiId) => {
     const { building } = get();
     const node = building.nodes.find(n => n.poi_id === poiId);
@@ -201,7 +217,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       destinationNodeId: node ? node.id : null,
     });
   },
-  destinationNodeId: 'n_f2_complab_door',
+  destinationNodeId: 'node_workstation',
   setDestinationNodeId: (nodeId) => set({ destinationNodeId: nodeId }),
   accessibleOnly: false,
   setAccessibleOnly: (val) => set({ accessibleOnly: val }),
@@ -211,9 +227,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveRoute: (route) => set({ activeRoute: route }),
 
   calculateCurrentRoute: () => {
-    // Preserved for Round 2 A* Path calculation
+    const { building, startNodeId, destinationNodeId, destinationPoiId, accessibleOnly, avoidStairs } = get();
+    let targetNodeId = destinationNodeId;
+    if (!targetNodeId && destinationPoiId) {
+      const node = building.nodes.find(n => n.poi_id === destinationPoiId);
+      if (node) targetNodeId = node.id;
+    }
+    if (!startNodeId || !targetNodeId) return;
+
+    const route = calculateAStarRoute(building, startNodeId, targetNodeId, {
+      accessibleOnly,
+      avoidStairs,
+    });
+
     set({
-      activeRoute: null,
+      activeRoute: route,
       currentStepIndex: 0,
       animationProgress: 0,
       isPlayingAnimation: false,
@@ -252,37 +280,102 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  addCustomPoi: (poi) => {
+    const { building } = get();
+    const newNodeId = `node_${poi.id}`;
+    // Connect new POI node to nearest existing walkable node
+    const walkableNodes = building.nodes.filter(n => n.walkable);
+    let nearest = walkableNodes[0];
+    let minDist = Infinity;
+    for (const wn of walkableNodes) {
+      const dx = wn.coordinates.x - poi.coordinates.x;
+      const dy = wn.coordinates.y - poi.coordinates.y;
+      const dz = wn.coordinates.z - poi.coordinates.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < minDist) {
+        minDist = d;
+        nearest = wn;
+      }
+    }
+
+    const newNode = {
+      id: newNodeId,
+      name: `${poi.name} Access Node`,
+      floor_id: poi.floor_id,
+      coordinates: { x: poi.coordinates.x, y: 0.12, z: poi.coordinates.z },
+      is_poi: true,
+      poi_id: poi.id,
+      is_transit: false,
+      walkable: true,
+    };
+
+    const newEdge = nearest
+      ? {
+          id: `edge_${poi.id}`,
+          source_node_id: nearest.id,
+          target_node_id: newNodeId,
+          distance: Math.max(0.2, Math.round(minDist * 100) / 100),
+          direction: 'both' as const,
+          floor_id: poi.floor_id,
+          is_accessible: true,
+          is_blocked: false,
+        }
+      : null;
+
+    set({
+      building: {
+        ...building,
+        pois: [...building.pois, poi],
+        nodes: [...building.nodes, newNode],
+        edges: newEdge ? [...building.edges, newEdge] : building.edges,
+      },
+      selectedPoi: poi,
+    });
+  },
+
   jobs: [
     {
-      id: "scan_iitb_01",
-      name: "Techfest Arena & Academic Complex",
+      id: "scan_resident_01",
+      name: "TrityaLok 3D Scanned Room (Calibrated SOP Scan)",
       capture_type: "video",
-      file_count: 1420,
-      total_size_mb: 4850.0,
+      file_count: 240,
+      total_size_mb: 26.5,
       status: "completed",
       progress_percentage: 100,
-      current_stage: "Digital Twin Published (GLB / Gaussian Splats Ready)",
-      elapsed_seconds: 480.0,
+      current_stage: "Digital Twin Published (Cleaned Mesh & Calibrated Bounds)",
+      elapsed_seconds: 145.0,
       estimated_remaining_seconds: 0,
-      created_at: "2026-10-26 18:30:00",
+      created_at: "2026-11-28 12:00:00",
       logs: [
-        "[00:00] Ingesting 4K 60fps indoor smartphone video (iPhone 15 Pro / Galaxy S24)",
-        "[00:45] Keyframe extraction completed: 1,420 sharp stereo keyframes filtered",
-        "[01:30] Camera intrinsics & optical distortion calibrated (COLMAP SfM)",
-        "[02:40] SIFT sparse feature matching: 1.2M 3D sparse tie points generated",
-        "[03:50] Dense depth-map stereo reconstruction with Open3D & patch match",
-        "[05:10] 3D Gaussian Splatting optimization (30,000 iterations)",
-        "[06:40] Watertight Poisson surface mesh extracted & texture baked",
-        "[07:30] GLTF/GLB optimization: Draco compression, LOD hierarchical octree",
-        "[08:00] Digital Twin published to TRITYALOK Spatial Engine with walkable nav-mesh"
+        "[00:00] Ingesting indoor smartphone video capture (Resident Room)",
+        "[00:30] Keyframe extraction completed: 240 sharp keyframes filtered",
+        "[00:55] Camera intrinsics & optical distortion calibrated (COLMAP SfM)",
+        "[01:20] Dense 3D tie points generated & surface Poisson mesh reconstructed",
+        "[01:55] Stripped 3,459 floating outlier shards & aligned metric floor plane (Y=0)",
+        "[02:25] 2K sRGB PBR textures preserved with metric calibration",
+        "[02:40] Digital Twin published with 6 spatial POIs & A* walkable nav-mesh"
       ],
-      output_model_url: "/models/iitb_complex.glb",
-      point_cloud_count: 1240000,
-      mesh_vertex_count: 384000,
-      gaussian_splat_count: 850000,
+      output_model_url: "./models/trityalok_scan_clean.glb",
+      point_cloud_count: 480000,
+      mesh_vertex_count: 123163,
+      gaussian_splat_count: 350000,
     }
   ],
   activeJob: null,
+  setActiveJob: (job) => set({ activeJob: job }),
+  upsertJob: (job) => set((state) => {
+    const exists = state.jobs.some((j) => j.id === job.id);
+    const jobs = exists
+      ? state.jobs.map((j) => (j.id === job.id ? job : j))
+      : [job, ...state.jobs];
+    return {
+      jobs,
+      activeJob: state.activeJob?.id === job.id || !state.activeJob ? job : state.activeJob,
+      ...(job.status === 'completed' && job.output_model_url
+        ? { activeModelUrl: job.output_model_url }
+        : {}),
+    };
+  }),
 
   startReconstructionJob: (name, type, fileCount, customSizeMb, previewUrl) => {
     const finalSizeMb = customSizeMb || fileCount * (type === 'video' ? 12.5 : 8.0);
@@ -303,7 +396,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `[00:02] Ingesting media payload (${Math.round(finalSizeMb * 10) / 10} MB)...`,
         `[00:03] Checking motion blur and exposure variance across dataset...`,
       ],
-      output_model_url: previewUrl || "/models/iitb_complex.glb",
+      output_model_url: previewUrl || "./models/trityalok_scan_clean.glb",
       point_cloud_count: 0,
       mesh_vertex_count: 0,
       gaussian_splat_count: 0,
@@ -370,7 +463,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     {
       id: 'msg_welcome',
       sender: 'nexus',
-      text: 'Greetings! I am **TrityaLok Nexus AI**, your autonomous AI spatial intelligence assistant for the Techfest IIT Bombay Digital Twin. Ask me to find any lab, room, restroom, or calculate an obstacle-free indoor route.',
+      text: 'Greetings! I am **TrityaLok Nexus AI**, grounded strictly in this calibrated 3D scanned room. Ask me to locate **Master Bed Zone**, **Desk & Curtain Bay**, **TV & Media Wall**, **Corner Storage**, **Doorway Entrance**, or compute an obstacle-aware A* path.',
       timestamp: 'Just now',
     }
   ],

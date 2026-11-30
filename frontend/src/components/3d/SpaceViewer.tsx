@@ -1,119 +1,564 @@
-import React, { useRef, useEffect, useState, Suspense, Component, ErrorInfo, ReactNode } from 'react';
+import React, {
+  useRef,
+  useEffect,
+  useState,
+  Suspense,
+  Component,
+  ErrorInfo,
+  ReactNode,
+  useMemo,
+  useCallback
+} from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
-import { OrbitControls, useGLTF, Html } from '@react-three/drei';
+import { OrbitControls, useGLTF, Line } from '@react-three/drei';
 import * as THREE from 'three';
+import * as GaussianSplats3D from '@mkkellogg/gaussian-splats-3d';
 import {
   Maximize2,
   RotateCcw,
   Upload,
-  Eye,
   Footprints,
   Loader2,
-  Layers,
   ChevronUp,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  AlertTriangle
+  Sliders,
+  Compass,
+  Box,
+  Camera,
+  MapPin,
+  Glasses,
+  Eye,
+  X,
+  Plus,
+  Layers,
+  Ruler
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { BuildingMesh } from './BuildingMesh';
+import { RoomDigitalTwinMesh } from './RoomDigitalTwinMesh';
+import { PoiMarkers, CATEGORY_COLORS } from './PoiMarkers';
+import { NavigationPath3D } from './NavigationPath3D';
+import { AnimatedAvatar } from './AnimatedAvatar';
+import { SpatialOverlays3D } from './SpatialOverlays3D';
+import { LivePositionMinimap } from './LivePositionMinimap';
+import { PoiDetailModal } from '../common/PoiDetailModal';
+import { POICategory } from '../../types';
+import { createPoiOnBackend, BACKEND_URL } from '../../services/api';
 
-/* ── Error Boundary to prevent 3D Canvas crash ── */
+/* ── Camera Presets ── */
+export type CameraViewMode = 'interior' | 'walk' | 'dollhouse' | 'floorplan';
+export type ShadingMode = 'photo' | 'pbr' | 'wireframe';
+
+export interface ScanTransform {
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  scale: number;
+  cropYMax: number; // percentage 30..100
+}
+
+const DEFAULT_TRANSFORM: ScanTransform = {
+  rotX: 0,
+  rotY: 0,
+  rotZ: 0,
+  scale: 1.0,
+  cropYMax: 100,
+};
+
+/* ── Error Boundary to gracefully fall back to matching Simulation Twin CAD ── */
 interface ErrorBoundaryProps {
   fallback: ReactNode;
   children: ReactNode;
   onError?: () => void;
 }
 
-interface ErrorBoundaryState {
-  hasError: boolean;
-}
-
-class ModelErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+class ModelErrorBoundary extends Component<ErrorBoundaryProps, { hasError: boolean }> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false };
   }
-
-  static getDerivedStateFromError(): ErrorBoundaryState {
+  static getDerivedStateFromError() {
     return { hasError: true };
   }
-
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.warn('3D Scan model load issue; falling back to Procedural Twin CAD:', error, errorInfo);
-    if (this.props.onError) {
-      this.props.onError();
-    }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.warn('3D asset load fallback triggered:', error, info);
+    this.props.onError?.();
   }
-
   render() {
-    if (this.state.hasError) {
-      return this.props.fallback;
-    }
-    return this.props.children;
+    return this.state.hasError ? this.props.fallback : this.props.children;
   }
 }
 
-/* ── Prebuilt GLB Model Loader ── */
-const PrebuiltModel: React.FC<{ url: string }> = ({ url }) => {
+/* ── Cleaned GLB Photogrammetry Model Renderer ── */
+interface PrebuiltModelProps {
+  url: string;
+  cutawayMode: boolean;
+  overlayMode?: boolean;
+  shadingMode: ShadingMode;
+  transform: ScanTransform;
+  pinMode: boolean;
+  onPickPoint: (pt: THREE.Vector3) => void;
+}
+
+const PrebuiltModel: React.FC<PrebuiltModelProps> = ({
+  url,
+  cutawayMode,
+  overlayMode = false,
+  shadingMode,
+  transform,
+  pinMode,
+  onPickPoint,
+}) => {
   const { scene } = useGLTF(url);
-  const ref = useRef<THREE.Group>(null);
+  const { gl } = useThree();
+  const groupRef = useRef<THREE.Group>(null);
+  const originalMatsRef = useRef<Map<string, THREE.Material>>(new Map());
+
+  // Enable WebGL local clipping once
+  useEffect(() => {
+    gl.localClippingEnabled = true;
+  }, [gl]);
+
+  // Dynamic ceiling clipping plane (slices roof off cleanly during Dollhouse / Floorplan / Slider)
+  const clipPlane = useMemo(() => {
+    const maxY = cutawayMode
+      ? Math.min(2.02, (transform.cropYMax / 100) * 2.65)
+      : (transform.cropYMax / 100) * 2.7;
+    return new THREE.Plane(new THREE.Vector3(0, -1, 0), maxY);
+  }, [cutawayMode, transform.cropYMax]);
 
   useEffect(() => {
-    if (!ref.current) return;
-    // Auto-center and auto-scale the model
-    const box = new THREE.Box3().setFromObject(scene);
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z);
-    const scale = 20 / maxDim; // normalize to ~20 units
-    scene.scale.setScalar(scale);
-    scene.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-  }, [scene]);
+    if (!scene) return;
+    // Note: trityalok_scan_clean.glb is already floor-grounded (Y=0) & room-centered!
+    // Apply lightweight center check ONLY for third-party arbitrary uploaded GLBs
+    if (!url.includes('trityalok_scan_clean.glb')) {
+      const box = new THREE.Box3().setFromObject(scene);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const normScale = maxDim > 6 || maxDim < 1.5 ? 3.5 / maxDim : 1.0;
+      scene.scale.setScalar(normScale);
+      scene.position.set(-center.x * normScale, -box.min.y * normScale, -center.z * normScale);
+    } else {
+      scene.scale.setScalar(1.0);
+      scene.position.set(0, 0, 0);
+    }
 
-  return <primitive ref={ref} object={scene} />;
+    scene.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        const baseMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        if (baseMat && !originalMatsRef.current.has(mesh.uuid)) {
+          originalMatsRef.current.set(mesh.uuid, baseMat);
+        }
+
+        const orig = originalMatsRef.current.get(mesh.uuid) as THREE.MeshStandardMaterial | undefined;
+        const mapTex = orig?.map || null;
+        if (mapTex) {
+          mapTex.colorSpace = THREE.SRGBColorSpace;
+          mapTex.anisotropy = 8;
+          mapTex.needsUpdate = true;
+        }
+
+        // FrontSide in Dollhouse Cutaway hides outer backshell so you see straight inside!
+        // DoubleSide inside Interior/VR Walk ensures zero gaps on room furnishings!
+        const renderSide = cutawayMode ? THREE.FrontSide : THREE.DoubleSide;
+        const planes = (cutawayMode || transform.cropYMax < 99) ? [clipPlane] : [];
+
+        if (shadingMode === 'wireframe') {
+          mesh.material = new THREE.MeshBasicMaterial({
+            color: '#00F2FE',
+            wireframe: true,
+            transparent: overlayMode,
+            opacity: overlayMode ? 0.55 : 1.0,
+            depthWrite: !overlayMode,
+            side: renderSide,
+            clippingPlanes: planes,
+          });
+        } else if (shadingMode === 'photo') {
+          // Pure baked photorealistic color without broken polygon lighting creases!
+          mesh.material = new THREE.MeshBasicMaterial({
+            map: mapTex,
+            color: mapTex ? '#ffffff' : '#d4d4d8',
+            transparent: overlayMode,
+            opacity: overlayMode ? 0.48 : 1.0,
+            depthWrite: !overlayMode,
+            side: renderSide,
+            clippingPlanes: planes,
+          });
+        } else {
+          // Optional studio PBR mode using smooth computed vertex normals
+          mesh.material = new THREE.MeshStandardMaterial({
+            map: mapTex,
+            roughness: 0.9,
+            metalness: 0.02,
+            transparent: overlayMode,
+            opacity: overlayMode ? 0.48 : 1.0,
+            depthWrite: !overlayMode,
+            side: renderSide,
+            clippingPlanes: planes,
+          });
+        }
+      }
+    });
+  }, [scene, url, cutawayMode, overlayMode, shadingMode, clipPlane, transform.cropYMax]);
+
+  const radX = THREE.MathUtils.degToRad(transform.rotX);
+  const radY = THREE.MathUtils.degToRad(transform.rotY);
+  const radZ = THREE.MathUtils.degToRad(transform.rotZ);
+
+  return (
+    <group
+      ref={groupRef}
+      rotation={[radX, radY, radZ]}
+      scale={[transform.scale, transform.scale, transform.scale]}
+      onClick={(e) => {
+        if (pinMode) {
+          e.stopPropagation();
+          onPickPoint(e.point.clone());
+        }
+      }}
+    >
+      <primitive object={scene} />
+    </group>
+  );
 };
 
-/* ── Loading Fallback ── */
-const LoadingFallback = () => (
-  <Html center>
-    <div className="flex flex-col items-center gap-3 text-cyan-400 bg-[#0B0F19]/90 backdrop-blur-md px-5 py-3.5 rounded-2xl border border-cyan-500/40 shadow-2xl">
-      <Loader2 className="w-8 h-8 animate-spin" />
-      <span className="text-xs font-mono font-bold tracking-wider">Loading TrityaLok 3D Scan...</span>
-    </div>
-  </Html>
-);
-
-/* ── WASD & Touch First Person Walk Controller ── */
-interface WalkControlsProps {
-  enabled: boolean;
-  touchState: {
-    forward: boolean;
-    backward: boolean;
-    left: boolean;
-    right: boolean;
-  };
-}
-
-const WalkControls: React.FC<WalkControlsProps> = ({ enabled, touchState }) => {
-  const { camera } = useThree();
-  const keys = useRef<Record<string, boolean>>({});
-  const speed = 0.25;
+/* ── 3D Gaussian Splatting Renderer (.ply / .splat via MakeSplat / KIRI / Upload) ── */
+const GaussianSplatModel: React.FC<{ url: string; transform: ScanTransform }> = ({ url, transform }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  const viewerRef = useRef<any>(null);
 
   useEffect(() => {
-    const onDown = (e: KeyboardEvent) => { keys.current[e.code] = true; };
-    const onUp = (e: KeyboardEvent) => { keys.current[e.code] = false; };
+    const grp = groupRef.current;
+    if (!grp) return;
+    let disposed = false;
+
+    const dropIn = new GaussianSplats3D.DropInViewer({
+      gpuAcceleratedSort: false,
+      integerBasedSort: true,
+      halfPrecisionCovariancesOnGPU: true,
+      sharedMemoryForWorkers: false,
+      sphericalHarmonicsDegree: 2,
+      maxScreenSpaceSplatSize: 128,
+    });
+    viewerRef.current = dropIn;
+    grp.add(dropIn);
+
+    const fmt = url.toLowerCase().includes('.splat')
+      ? GaussianSplats3D.SceneFormat.Splat
+      : GaussianSplats3D.SceneFormat.Ply;
+
+    dropIn
+      .addSplatScene(url, {
+        format: fmt,
+        showLoadingUI: false,
+        progressiveLoad: true,
+        splatAlphaRemovalThreshold: 5,
+      })
+      .catch((err: unknown) => {
+        console.warn('Gaussian splat scene load error:', err);
+      });
+
+    return () => {
+      disposed = true;
+      if (viewerRef.current) {
+        grp.remove(viewerRef.current);
+        try {
+          viewerRef.current.dispose();
+        } catch {}
+        viewerRef.current = null;
+      }
+      void disposed;
+    };
+  }, [url]);
+
+  return (
+    <group
+      ref={groupRef}
+      rotation={[
+        THREE.MathUtils.degToRad(transform.rotX),
+        THREE.MathUtils.degToRad(transform.rotY),
+        THREE.MathUtils.degToRad(transform.rotZ),
+      ]}
+      scale={[transform.scale, transform.scale, transform.scale]}
+    />
+  );
+};
+
+/* ── Pure-WebGL Loading Ring (No drei Html DOM portal unmount conflicts) ── */
+const LoadingFallback = () => {
+  const ringRef = useRef<THREE.Mesh>(null);
+  useFrame((_, delta) => {
+    if (ringRef.current) {
+      ringRef.current.rotation.z += delta * 2.2;
+      ringRef.current.rotation.x += delta * 1.1;
+    }
+  });
+  return (
+    <mesh ref={ringRef} position={[-0.25, 0.9, -0.35]}>
+      <torusGeometry args={[0.35, 0.02, 12, 36]} />
+      <meshBasicMaterial color="#00F2FE" wireframe />
+    </mesh>
+  );
+};
+
+/* ── Graceful 2D Interactive Blueprint Fallback when WebGL is blocked/lost ── */
+const Spatial2DFallback: React.FC<{
+  onRetryWebGL: () => void;
+  twinDisplayType: 'scan' | 'cad' | 'overlay';
+}> = ({ onRetryWebGL, twinDisplayType }) => {
+  const { building, selectedPoi, setSelectedPoi, setIsPoiModalOpen, activeRoute } = useAppStore();
+  // Map world coordinates X [-1.85..2.25], Z [-2.05..2.10] -> SVG viewBox 0..410 x 0..415
+  const toX = (x: number) => ((x + 1.85) / 4.1) * 410;
+  const toY = (z: number) => ((z + 2.05) / 4.15) * 415;
+
+  const roomPoints = [
+    [-1.55, -1.75],
+    [1.95, -1.75],
+    [1.95, -0.65],
+    [0.85, -0.65],
+    [0.85, 1.80],
+    [-1.55, 1.80],
+  ]
+    .map(([x, z]) => `${toX(x)},${toY(z)}`)
+    .join(' ');
+
+  return (
+    <div className="relative w-full h-full flex flex-col items-center justify-center bg-[#070A0F] p-4 pt-16 overflow-hidden">
+      <svg
+        viewBox="0 0 410 415"
+        className="w-full max-w-[440px] max-h-[82%] drop-shadow-[0_0_24px_rgba(0,242,254,0.12)]"
+        role="img"
+        aria-label="Calibrated L-shaped room 2D digital twin floorplan"
+      >
+        <defs>
+          <pattern id="bpGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+            <path d="M 25 0 L 0 0 0 25" fill="none" stroke="rgba(0,242,254,0.08)" strokeWidth="0.7" />
+          </pattern>
+        </defs>
+        <rect width="410" height="415" rx="14" fill="#0B0F19" stroke="#1F293D" />
+        <rect width="410" height="415" rx="14" fill="url(#bpGrid)" />
+
+        {/* Calibrated L-shaped Perimeter */}
+        <polygon
+          points={roomPoints}
+          fill={twinDisplayType === 'scan' ? 'rgba(6, 182, 212, 0.08)' : 'rgba(139, 92, 246, 0.1)'}
+          stroke="#00F2FE"
+          strokeWidth="2.5"
+        />
+
+        {/* Calibrated Furniture Footprints (1:1 Match) */}
+        <rect x={toX(-1.42)} y={toY(-0.35)} width={toX(-0.08) - toX(-1.42)} height={toY(1.65) - toY(-0.35)} rx="6" fill="rgba(59,130,246,0.22)" stroke="#60A5FA" strokeDasharray="3 2" />
+        <text x={toX(-0.75)} y={toY(0.65)} textAnchor="middle" fill="#93C5FD" fontSize="9" fontFamily="monospace">BED</text>
+
+        <rect x={toX(-1.45)} y={toY(-1.62)} width={toX(-0.48) - toX(-1.45)} height={toY(-1.12) - toY(-1.62)} rx="4" fill="rgba(34,211,238,0.18)" stroke="#22D3EE" />
+        <text x={toX(-0.96)} y={toY(-1.35)} textAnchor="middle" fill="#67E8F9" fontSize="8" fontFamily="monospace">DESK/CURTAIN</text>
+
+        <rect x={toX(-0.22)} y={toY(-1.68)} width={toX(0.62) - toX(-0.22)} height={toY(-1.35) - toY(-1.68)} rx="3" fill="rgba(168,85,247,0.22)" stroke="#A855F7" />
+        <text x={toX(0.2)} y={toY(-1.48)} textAnchor="middle" fill="#D8B4FE" fontSize="8" fontFamily="monospace">TV WALL</text>
+
+        <rect x={toX(0.22)} y={toY(0.95)} width={toX(0.75) - toX(0.22)} height={toY(1.68) - toY(0.95)} rx="4" fill="rgba(245,158,11,0.18)" stroke="#F59E0B" />
+        <text x={toX(0.48)} y={toY(1.33)} textAnchor="middle" fill="#FCD34D" fontSize="7.5" fontFamily="monospace">RACK</text>
+
+        {/* Active A* Route */}
+        {activeRoute?.path_coordinates && activeRoute.path_coordinates.length > 1 && (
+          <polyline
+            points={activeRoute.path_coordinates.map((pt) => `${toX(pt.x)},${toY(pt.z)}`).join(' ')}
+            fill="none"
+            stroke="#10B981"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Interactive POI Markers */}
+        {building.pois.map((poi) => {
+          const cx = toX(poi.coordinates.x);
+          const cy = toY(poi.coordinates.z);
+          const isSel = selectedPoi?.id === poi.id;
+          return (
+            <g
+              key={poi.id}
+              onClick={() => {
+                setSelectedPoi(poi);
+                setIsPoiModalOpen(true);
+              }}
+              className="cursor-pointer"
+            >
+              <circle cx={cx} cy={cy} r={isSel ? 8 : 6} fill={isSel ? '#F43F5E' : '#00F2FE'} stroke="#0B0F19" strokeWidth="2" />
+              <rect x={cx - 38} y={cy - 22} width="76" height="14" rx="4" fill="rgba(11,15,25,0.92)" stroke="rgba(0,242,254,0.45)" strokeWidth="0.7" />
+              <text x={cx} y={cy - 12.5} textAnchor="middle" fill="#E2E8F0" fontSize="7.5" fontFamily="monospace" fontWeight="bold">
+                {poi.name.length > 13 ? `${poi.name.slice(0, 12)}..` : poi.name}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="mt-2.5 flex items-center gap-3 text-[11px] font-mono text-slate-400">
+        <span>2D Spatial CAD Blueprint Fallback (WebGL context restricted in sandbox)</span>
+        <button
+          type="button"
+          onClick={onRetryWebGL}
+          className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-bold cursor-pointer"
+        >
+          Retry 3D WebGL
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/* ── Telemetry & Smooth Camera Fly-To Controller ── */
+interface CameraControllerProps {
+  cameraMode: CameraViewMode;
+  orbitRef: React.MutableRefObject<any>;
+  onTelemetryUpdate?: (data: { x: number; y: number; z: number; heading: number }) => void;
+}
+
+const ROOM_DEPTH_BOUNDS = new THREE.Box3(
+  new THREE.Vector3(-1.6, 0, -1.8),
+  new THREE.Vector3(2.0, 2.7, 1.9)
+);
+
+const CameraController: React.FC<CameraControllerProps> = ({ cameraMode, orbitRef, onTelemetryUpdate }) => {
+  const { camera } = useThree();
+  const lastReport = useRef(0);
+
+  // Snap smoothly when switching camera presets
+  useEffect(() => {
+    if (cameraMode === 'interior') {
+      camera.position.set(0.35, 1.48, 0.72);
+      if (orbitRef.current) {
+        orbitRef.current.target.set(-0.35, 0.85, -0.45);
+        orbitRef.current.update();
+      } else {
+        camera.lookAt(-0.35, 0.85, -0.45);
+      }
+    } else if (cameraMode === 'walk') {
+      camera.position.set(0.28, 1.48, 0.55);
+      camera.lookAt(-0.45, 1.05, -0.65);
+    } else if (cameraMode === 'dollhouse') {
+      camera.position.set(2.3, 2.9, 2.5);
+      if (orbitRef.current) {
+        orbitRef.current.target.set(-0.15, 0.72, 0.0);
+        orbitRef.current.update();
+      } else {
+        camera.lookAt(-0.15, 0.72, 0.0);
+      }
+    } else if (cameraMode === 'floorplan') {
+      camera.position.set(-0.1, 4.9, 0.01);
+      if (orbitRef.current) {
+        orbitRef.current.target.set(-0.1, 0.0, 0.0);
+        orbitRef.current.update();
+      } else {
+        camera.lookAt(-0.1, 0.0, 0.0);
+      }
+    }
+  }, [cameraMode, camera, orbitRef]);
+
+  useFrame((state) => {
+    // Adaptive near clipping plane (prevents Z-fighting when orbiting while keeping 0.05m clarity inside room)
+    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+      const pCam = camera as THREE.PerspectiveCamera;
+      const targetNear =
+        cameraMode === 'walk' || cameraMode === 'interior'
+          ? 0.05
+          : Math.max(0.05, Math.min(0.85, ROOM_DEPTH_BOUNDS.distanceToPoint(camera.position) * 0.45));
+      if (Math.abs(pCam.near - targetNear) > 0.005) {
+        pCam.near = targetNear;
+        pCam.updateProjectionMatrix();
+      }
+    }
+
+    const now = state.clock.elapsedTime;
+    if (onTelemetryUpdate && now - lastReport.current > 0.12) {
+      lastReport.current = now;
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      let heading = Math.atan2(dir.x, -dir.z) * (180 / Math.PI);
+      if (heading < 0) heading += 360;
+      onTelemetryUpdate({
+        x: Math.round(camera.position.x * 100) / 100,
+        y: Math.round(camera.position.y * 100) / 100,
+        z: Math.round(camera.position.z * 100) / 100,
+        heading: Math.round(heading),
+      });
+    }
+  });
+
+  return null;
+};
+
+/* ── VR First-Person Walk Controller with L-Shaped Collision Boundaries ── */
+interface VrWalkControlsProps {
+  enabled: boolean;
+  touchState: { forward: boolean; backward: boolean; left: boolean; right: boolean };
+}
+
+const VrWalkControls: React.FC<VrWalkControlsProps> = ({ enabled, touchState }) => {
+  const { camera, gl } = useThree();
+  const keys = useRef<Record<string, boolean>>({});
+  const isPointerDown = useRef(false);
+  const prevPointer = useRef({ x: 0, y: 0 });
+  const euler = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
+
+  useEffect(() => {
+    if (!enabled) return;
+    euler.current.setFromQuaternion(camera.quaternion, 'YXZ');
+
+    const onDown = (e: KeyboardEvent) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
+      keys.current[e.code] = true;
+    };
+    const onUp = (e: KeyboardEvent) => {
+      keys.current[e.code] = false;
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      isPointerDown.current = true;
+      prevPointer.current = { x: e.clientX, y: e.clientY };
+    };
+    const onMouseUp = () => {
+      isPointerDown.current = false;
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isPointerDown.current) return;
+      const dx = e.clientX - prevPointer.current.x;
+      const dy = e.clientY - prevPointer.current.y;
+      prevPointer.current = { x: e.clientX, y: e.clientY };
+
+      euler.current.y -= dx * 0.0032;
+      euler.current.x = THREE.MathUtils.clamp(euler.current.x - dy * 0.0032, -Math.PI / 2.3, Math.PI / 2.3);
+      camera.quaternion.setFromEuler(euler.current);
+    };
+
+    const dom = gl.domElement;
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
+    dom.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('mousemove', onMouseMove);
+
     return () => {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
+      dom.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('mousemove', onMouseMove);
     };
-  }, []);
+  }, [enabled, camera, gl]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     if (!enabled) return;
+
+    const sprint = keys.current['ShiftLeft'] || keys.current['ShiftRight'];
+    const speed = (sprint ? 2.2 : 1.25) * Math.min(delta, 0.05);
+
     const direction = new THREE.Vector3();
     camera.getWorldDirection(direction);
     direction.y = 0;
@@ -129,61 +574,125 @@ const WalkControls: React.FC<WalkControlsProps> = ({ enabled, touchState }) => {
     if (isBackward) camera.position.addScaledVector(direction, -speed);
     if (isLeft) camera.position.addScaledVector(right, -speed);
     if (isRight) camera.position.addScaledVector(right, speed);
+
+    // Maintain realistic human eye level inside the 2.6m room
+    camera.position.y = 1.48;
+
+    // L-shaped room collision boundaries (allows walking into doorway alcove in NE!)
+    const inDoorCorridorZ = camera.position.z < -0.65 && camera.position.z > -1.65;
+    const maxX = inDoorCorridorZ ? 1.65 : 0.60;
+    camera.position.x = THREE.MathUtils.clamp(camera.position.x, -0.55, maxX);
+    camera.position.z = THREE.MathUtils.clamp(camera.position.z, -1.55, 1.50);
   });
 
-  return null;
-};
-
-/* ── Camera Auto-Fit ── */
-const CameraSetup: React.FC = () => {
-  const { camera } = useThree();
-  useEffect(() => {
-    camera.position.set(15, 12, 20);
-    camera.lookAt(0, 2, 0);
-  }, [camera]);
   return null;
 };
 
 /* ══════════════════════════════════════════════════════
-   MAIN SPACE VIEWER
+   MAIN SPACE VIEWER COMPONENT
 ══════════════════════════════════════════════════════ */
-export const SpaceViewer: React.FC<{ height?: string }> = ({ height = '100%' }) => {
+interface SpaceViewerProps {
+  height?: string;
+  compact?: boolean;
+}
+
+export const SpaceViewer: React.FC<SpaceViewerProps> = ({ height = '100%', compact = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const orbitRef = useRef<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const poiDomRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
 
-  const { building } = useAppStore();
+  const {
+    twinDisplayType,
+    setTwinDisplayType,
+    activeModelUrl,
+    setActiveModelUrl,
+    viewMode,
+    addCustomPoi,
+    building,
+    selectedFloorId,
+    selectedPoi,
+    setSelectedPoi,
+    hoveredPoi,
+    setHoveredPoi,
+    showPoiLabels,
+    setIsPoiModalOpen,
+    activeRoute,
+  } = useAppStore();
 
-  // Model Source: 'scan' (26.5MB GLB) or 'cad' (Instant Procedural Mesh)
-  const [modelType, setModelType] = useState<'scan' | 'cad'>('scan');
-  const [modelUrl, setModelUrl] = useState<string>('/models/trityalok_scan.glb');
-  const [walkMode, setWalkMode] = useState(false);
-  const [hasScanError, setHasScanError] = useState(false);
+  const visiblePois = useMemo(
+    () => building.pois.filter((poi) => selectedFloorId === 'all' || poi.floor_id === selectedFloorId),
+    [building.pois, selectedFloorId]
+  );
 
-  // Touch Virtual D-Pad state
-  const [touchState, setTouchState] = useState({
-    forward: false,
-    backward: false,
-    left: false,
-    right: false,
-  });
+  const [cameraMode, setCameraMode] = useState<CameraViewMode>('interior');
+  const [shadingMode, setShadingMode] = useState<ShadingMode>('photo');
+  const [hasScanError, setHasScanError] = useState<boolean>(false);
+  const [webglError, setWebglError] = useState<boolean>(false);
+  const [showInspector, setShowInspector] = useState<boolean>(false);
+  const [transform, setTransform] = useState<ScanTransform>(DEFAULT_TRANSFORM);
+
+  // Click-to-Pin Custom POI Mode & 3D Metric Tape Measure
+  const [pinMode, setPinMode] = useState<boolean>(false);
+  const [measureMode, setMeasureMode] = useState<boolean>(false);
+  const [measurePoints, setMeasurePoints] = useState<THREE.Vector3[]>([]);
+  const [pendingPinCoords, setPendingPinCoords] = useState<{ x: number; y: number; z: number } | null>(null);
+  const [newPoiName, setNewPoiName] = useState<string>('');
+  const [newPoiCategory, setNewPoiCategory] = useState<POICategory>('Study Area');
+
+  // Telemetry & Touch D-Pad
+  const [telemetry, setTelemetry] = useState({ x: 0.35, y: 1.48, z: 0.72, heading: 325 });
+  const [touchState, setTouchState] = useState({ forward: false, backward: false, left: false, right: false });
+
+  useEffect(() => {
+    setHasScanError(false);
+  }, [activeModelUrl]);
+
+  // Sync store 2D Floorplan viewMode into cameraMode
+  useEffect(() => {
+    if (viewMode === 'floorplan') {
+      setCameraMode('floorplan');
+    } else if (cameraMode === 'floorplan') {
+      setCameraMode('interior');
+    }
+  }, [viewMode]);
+
+  const resolvedModelUrl = useMemo(() => {
+    if (activeModelUrl.startsWith('/api/')) {
+      return `${BACKEND_URL}${activeModelUrl}`;
+    }
+    if (activeModelUrl.startsWith('/models/')) {
+      return `.${activeModelUrl}`;
+    }
+    return activeModelUrl;
+  }, [activeModelUrl]);
+
+  const isGaussianSplat = useMemo(() => {
+    const u = resolvedModelUrl.toLowerCase();
+    return u.includes('.ply') || u.includes('.splat');
+  }, [resolvedModelUrl]);
+
+  const isCutaway = cameraMode === 'dollhouse' || cameraMode === 'floorplan';
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const url = URL.createObjectURL(file);
-    setModelUrl(url);
-    setModelType('scan');
+    // Keep extension hint in fragment/name if needed or pass clean url with type check
+    const taggedUrl = file.name.toLowerCase().endsWith('.ply')
+      ? `${url}#.ply`
+      : file.name.toLowerCase().endsWith('.splat')
+      ? `${url}#.splat`
+      : url;
+    setActiveModelUrl(taggedUrl);
+    setTwinDisplayType('scan');
     setHasScanError(false);
   };
 
-  const resetCamera = () => {
-    if (orbitRef.current) {
-      orbitRef.current.reset();
-      orbitRef.current.target.set(0, 2, 0);
-    }
-    setWalkMode(false);
-  };
+  const resetCamera = useCallback(() => {
+    setCameraMode((prev) => (prev === 'interior' ? 'dollhouse' : 'interior'));
+    setTimeout(() => setCameraMode('interior'), 20);
+  }, []);
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
@@ -194,214 +703,673 @@ export const SpaceViewer: React.FC<{ height?: string }> = ({ height = '100%' }) 
     }
   };
 
+  const measureDistanceMeters = useMemo(() => {
+    if (measurePoints.length < 2) return null;
+    return measurePoints[0].distanceTo(measurePoints[1]);
+  }, [measurePoints]);
+
+  const handlePickPoint = useCallback(
+    (pt: THREE.Vector3) => {
+      if (measureMode) {
+        setMeasurePoints((prev) => (prev.length >= 2 ? [pt.clone()] : [...prev, pt.clone()]));
+        return;
+      }
+      setPendingPinCoords({
+        x: Math.round(pt.x * 100) / 100,
+        y: Math.round(Math.max(0.08, pt.y) * 100) / 100,
+        z: Math.round(pt.z * 100) / 100,
+      });
+      setPinMode(false);
+    },
+    [measureMode]
+  );
+
+  const handleSaveCustomPoi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingPinCoords || !newPoiName.trim()) return;
+    const newPoi = {
+      id: `poi_custom_${Date.now()}`,
+      name: newPoiName.trim(),
+      category: newPoiCategory,
+      floor_id: 1,
+      room_number: `Pin-${building.pois.length + 1}`,
+      coordinates: pendingPinCoords,
+      description: `User-pinned spatial landmark at (${pendingPinCoords.x}m, ${pendingPinCoords.y}m, ${pendingPinCoords.z}m).`,
+      accessibility: true,
+      opening_hours: '24/7 Access',
+      current_status: 'Open' as const,
+      related_facilities: ['Custom Marker', 'NavMesh Linked'],
+      tags: [newPoiName.trim().toLowerCase(), 'custom', 'pinned'],
+    };
+    addCustomPoi(newPoi);
+    await createPoiOnBackend(newPoi);
+    setPendingPinCoords(null);
+    setNewPoiName('');
+  };
+
+  const headingDirection = useMemo(() => {
+    const h = telemetry.heading;
+    if (h >= 337.5 || h < 22.5) return 'N';
+    if (h >= 22.5 && h < 67.5) return 'NE';
+    if (h >= 67.5 && h < 112.5) return 'E';
+    if (h >= 112.5 && h < 157.5) return 'SE';
+    if (h >= 157.5 && h < 202.5) return 'S';
+    if (h >= 202.5 && h < 247.5) return 'SW';
+    if (h >= 247.5 && h < 292.5) return 'W';
+    return 'NW';
+  }, [telemetry.heading]);
+
   return (
     <div
       ref={containerRef}
-      className="relative w-full overflow-hidden bg-[#070A0F] border border-[#1F293D] rounded-3xl shadow-2xl"
-      style={{ height }}
+      className="relative w-full overflow-hidden bg-[#070A0F] border border-[#1F293D] rounded-2xl shadow-2xl"
+      style={{
+        height,
+        backgroundImage:
+          'linear-gradient(to right, rgba(0, 242, 254, 0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(0, 242, 254, 0.03) 1px, transparent 1px)',
+        backgroundSize: '32px 32px',
+      }}
     >
-      {/* Hidden file input for custom GLB upload */}
       <input
         type="file"
         ref={fileInputRef}
         onChange={handleFileUpload}
-        accept=".glb,.gltf"
+        accept=".glb,.gltf,.ply,.splat"
         className="hidden"
       />
 
-      <Canvas
-        shadows
-        camera={{ position: [15, 12, 20], fov: 50 }}
-        gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
-        className="w-full h-full"
-      >
-        <color attach="background" args={['#070A0F']} />
-        <fog attach="fog" args={['#070A0F', 50, 120]} />
-
-        {/* Lighting Setup */}
-        <ambientLight intensity={0.8} color="#D1D5DB" />
-        <directionalLight position={[30, 45, 25]} intensity={1.5} color="#F8FAFC" castShadow />
-        <pointLight position={[-15, 12, 10]} intensity={1.5} color="#00F2FE" distance={45} />
-        <pointLight position={[15, 12, -10]} intensity={1.5} color="#9055FF" distance={45} />
-
-        <CameraSetup />
-
-        {/* Orbit controls when not walking */}
-        {!walkMode && (
-          <OrbitControls
-            ref={orbitRef}
-            enableDamping
-            dampingFactor={0.06}
-            minDistance={2}
-            maxDistance={100}
-            target={[0, 2, 0]}
-          />
-        )}
-
-        {/* WASD & Touch walk mode */}
-        <WalkControls enabled={walkMode} touchState={touchState} />
-
-        {/* Ground plane & grid */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
-          <planeGeometry args={[200, 200]} />
-          <meshStandardMaterial color="#0A0F1D" roughness={0.8} />
-        </mesh>
-        <gridHelper args={[100, 50, '#00C8FF', '#1E293B']} position={[0, 0.01, 0]} />
-
-        {/* 3D Model Rendering with Error Boundary Fallback */}
+      {webglError ? (
+        <Spatial2DFallback
+          twinDisplayType={twinDisplayType}
+          onRetryWebGL={() => setWebglError(false)}
+        />
+      ) : (
         <ModelErrorBoundary
-          fallback={<BuildingMesh />}
-          onError={() => {
-            setHasScanError(true);
-            setModelType('cad');
-          }}
+          key="webgl-canvas-boundary"
+          fallback={
+            <Spatial2DFallback
+              twinDisplayType={twinDisplayType}
+              onRetryWebGL={() => setWebglError(false)}
+            />
+          }
+          onError={() => setWebglError(true)}
         >
-          <Suspense fallback={<LoadingFallback />}>
-            {modelType === 'scan' && !hasScanError ? (
-              <PrebuiltModel url={modelUrl} />
+          <Canvas
+            shadows
+            dpr={[1, 1.5]}
+            camera={{ position: [0.35, 1.48, 0.72], fov: 68, near: 0.05, far: 100 }}
+            gl={{
+              antialias: true,
+              alpha: false,
+              powerPreference: 'default',
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.05,
+              localClippingEnabled: true,
+            }}
+            onCreated={({ gl }) => {
+              gl.setClearColor('#070A0F', 1);
+              gl.domElement.addEventListener(
+                'webglcontextlost',
+                (event) => {
+                  event.preventDefault();
+                  setWebglError(true);
+                },
+                false
+              );
+            }}
+            className="w-full h-full"
+          >
+            <ambientLight intensity={1.05} color="#FFFFFF" />
+            <hemisphereLight args={['#F8FAFC', '#1E293B', 0.85]} />
+            <directionalLight position={[2.0, 3.2, -1.8]} intensity={1.25} color="#F8FAFC" castShadow />
+            <pointLight position={[-0.25, 2.4, -0.1]} intensity={0.95} color="#FFFBEB" distance={6} />
+
+            <CameraController cameraMode={cameraMode} orbitRef={orbitRef} onTelemetryUpdate={setTelemetry} />
+
+            {cameraMode === 'walk' ? (
+              <VrWalkControls enabled={true} touchState={touchState} />
             ) : (
-              <BuildingMesh />
+              <OrbitControls
+                ref={orbitRef}
+                enableDamping
+                dampingFactor={0.08}
+                minDistance={cameraMode === 'interior' ? 0.1 : 1.0}
+                maxDistance={cameraMode === 'interior' ? 1.75 : 7.5}
+                maxPolarAngle={cameraMode === 'floorplan' ? 0.15 : Math.PI * 0.85}
+                target={[-0.35, 0.85, -0.45]}
+              />
             )}
-          </Suspense>
+
+            {/* Ground Reference Grid aligned cleanly at floor plane Y = -0.02 */}
+            <gridHelper args={[6, 16, '#00C8FF', '#1E293B']} position={[0, -0.02, 0]} />
+
+            {/* Dual / Overlay Engine Switch: Real 3D Scan, 1:1 Overlay Compare, Simulation CAD */}
+            <ModelErrorBoundary
+              key={resolvedModelUrl}
+              fallback={<RoomDigitalTwinMesh cutawayMode={isCutaway} />}
+              onError={() => {
+                setHasScanError(true);
+                setTwinDisplayType('cad');
+              }}
+            >
+              <Suspense fallback={<LoadingFallback />}>
+                {(twinDisplayType === 'scan' || twinDisplayType === 'overlay') && !hasScanError && (
+                  isGaussianSplat ? (
+                    <GaussianSplatModel url={resolvedModelUrl} transform={transform} />
+                  ) : (
+                    <PrebuiltModel
+                      url={resolvedModelUrl}
+                      cutawayMode={isCutaway}
+                      overlayMode={twinDisplayType === 'overlay'}
+                      shadingMode={shadingMode}
+                      transform={transform}
+                      pinMode={pinMode || measureMode}
+                      onPickPoint={handlePickPoint}
+                    />
+                  )
+                )}
+
+                {(twinDisplayType === 'cad' || twinDisplayType === 'overlay' || hasScanError) && (
+                  <group
+                    onClick={(e) => {
+                      if (pinMode || measureMode) {
+                        e.stopPropagation();
+                        handlePickPoint(e.point.clone());
+                      }
+                    }}
+                  >
+                    <RoomDigitalTwinMesh cutawayMode={isCutaway} />
+                  </group>
+                )}
+              </Suspense>
+            </ModelErrorBoundary>
+
+            {/* 3D Metric Tape Measure Endpoints & Wire */}
+            {measurePoints.map((pt, i) => (
+              <mesh key={i} position={[pt.x, pt.y, pt.z]}>
+                <sphereGeometry args={[0.032, 16, 16]} />
+                <meshBasicMaterial color="#10B981" />
+              </mesh>
+            ))}
+            {measurePoints.length === 2 && (
+              <Line
+                points={[
+                  [measurePoints[0].x, measurePoints[0].y, measurePoints[0].z],
+                  [measurePoints[1].x, measurePoints[1].y, measurePoints[1].z],
+                ]}
+                color="#10B981"
+                lineWidth={3}
+              />
+            )}
+
+            {/* Round 2 Shared Spatial Layers across BOTH Views */}
+            <SpatialOverlays3D />
+            <PoiMarkers poiDomRefs={poiDomRefs} />
+            <NavigationPath3D />
+            <AnimatedAvatar />
+          </Canvas>
         </ModelErrorBoundary>
-      </Canvas>
+      )}
 
-      {/* ── TOP LEFT HUD ── */}
-      <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10 pointer-events-none">
-        <div className="flex items-center gap-2 bg-[#0B0F19]/90 backdrop-blur-2xl px-3.5 py-2 rounded-2xl border border-[#1F293D] shadow-2xl pointer-events-auto">
-          <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-cyan-glow" />
-          <span className="text-xs font-mono font-bold text-slate-200">
-            {modelType === 'scan' ? '3D Scan Mesh' : 'Digital Twin CAD'} • {building.name}
-          </span>
+      {/* Screen-Space Projected POI Pills (Pure React DOM — Zero portal unmount errors) */}
+      {!webglError && showPoiLabels && (
+        <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+          {visiblePois.map((poi) => {
+            const isSel = selectedPoi?.id === poi.id;
+            const isHov = hoveredPoi?.id === poi.id;
+            const color = CATEGORY_COLORS[poi.category] || '#00F2FE';
+            return (
+              <button
+                key={poi.id}
+                type="button"
+                ref={(el) => {
+                  if (el) poiDomRefs.current.set(poi.id, el);
+                  else poiDomRefs.current.delete(poi.id);
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedPoi(poi);
+                }}
+                onMouseEnter={() => setHoveredPoi(poi)}
+                onMouseLeave={() => setHoveredPoi(null)}
+                style={{ display: 'none', top: 0, left: 0 }}
+                className={`pointer-events-auto absolute cursor-pointer px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap backdrop-blur-md transition-colors duration-150 border items-center gap-1 select-none shadow-md ${
+                  isSel
+                    ? 'bg-cyan-400 text-slate-950 border-white font-bold shadow-cyan-500/50 z-20'
+                    : isHov
+                    ? 'bg-slate-900/95 text-cyan-300 border-cyan-400 z-10'
+                    : 'bg-[#070A0F]/85 text-slate-100 border-white/20 hover:border-cyan-400'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: color }}
+                />
+                <span>{poi.name}</span>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      )}
 
-      {/* ── TOP RIGHT CONTROLS ── */}
-      <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
-        <div className="flex items-center gap-1.5 bg-[#0B0F19]/90 backdrop-blur-2xl p-1.5 rounded-2xl border border-[#1F293D] shadow-2xl">
-          {/* Model Type Selector Toggle */}
+      {/* ══════════════════════════════════════════════════════════════
+          SINGLE UNIFIED TOP HUD (Zero overlap across Desktop & Narrow)
+         ══════════════════════════════════════════════════════════════ */}
+      <div className="absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        {/* LEFT CLUSTER: Real 3D Scan vs Simulation Twin + Live Position Telemetry */}
+        <div className="flex flex-wrap items-center gap-2 pointer-events-auto">
+          <div className="flex items-center gap-1 bg-[#0B0F19]/92 backdrop-blur-xl p-1 rounded-xl border border-[#1F293D] shadow-xl">
+            <button
+              type="button"
+              onClick={() => setTwinDisplayType('scan')}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                twinDisplayType === 'scan'
+                  ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-cyan-glow'
+                  : 'text-slate-400 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>Real 3D Scan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTwinDisplayType('overlay')}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                twinDisplayType === 'overlay'
+                  ? 'bg-gradient-to-r from-emerald-500 to-cyan-600 text-white shadow-emerald-glow'
+                  : 'text-slate-400 hover:text-white hover:bg-white/5'
+              }`}
+              title="Superimpose Real 3D Scan over CAD Digital Twin for 1:1 metric verification"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>1:1 Overlay</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTwinDisplayType('cad')}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                twinDisplayType === 'cad'
+                  ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-purple-glow'
+                  : 'text-slate-400 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span>Simulation Twin</span>
+            </button>
+          </div>
+
+          {!compact && (
+            <div className="hidden xl:flex items-center gap-2 bg-[#0B0F19]/90 backdrop-blur-xl px-2.5 py-1.5 rounded-xl border border-[#1F293D] text-[10px] font-mono text-slate-300 shadow-lg">
+              <Compass className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="text-cyan-400 font-bold">{headingDirection} {telemetry.heading}°</span>
+              <span className="text-slate-600">|</span>
+              <span>[{telemetry.x}, {telemetry.y}, {telemetry.z}]</span>
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT CLUSTER: Camera Perspective Presets & Tools */}
+        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+          {/* Camera Perspective Switcher */}
+          <div className="flex items-center gap-1 bg-[#0B0F19]/92 backdrop-blur-xl p-1 rounded-xl border border-[#1F293D] shadow-xl">
+            <button
+              type="button"
+              onClick={() => setCameraMode('interior')}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                cameraMode === 'interior'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Inside-room VR Orbit perspective"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Interior</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCameraMode(cameraMode === 'walk' ? 'interior' : 'walk')}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                cameraMode === 'walk'
+                  ? 'bg-emerald-500 text-slate-950 font-extrabold shadow-emerald-glow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="First-person WASD + Mouse look walkthrough"
+            >
+              {cameraMode === 'walk' ? <Glasses className="w-3.5 h-3.5" /> : <Footprints className="w-3.5 h-3.5" />}
+              <span>VR Walk</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCameraMode('dollhouse')}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                cameraMode === 'dollhouse'
+                  ? 'bg-violet-500/20 text-violet-300 border border-violet-500/50'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Cutaway Dollhouse top-down overview"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Dollhouse</span>
+            </button>
+          </div>
+
+          {/* Interactive Actions */}
+          {!compact && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !measureMode;
+                  setMeasureMode(next);
+                  setPinMode(false);
+                  if (!next) setMeasurePoints([]);
+                }}
+                className={`flex items-center gap-1 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-all cursor-pointer shadow-xl ${
+                  measureMode
+                    ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                    : 'bg-[#0B0F19]/92 text-slate-300 border-[#1F293D] hover:text-emerald-300 hover:border-emerald-500/50'
+                }`}
+                title="Measure metric 3D distance between any 2 points"
+              >
+                <Ruler className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {measureDistanceMeters !== null
+                    ? `${measureDistanceMeters.toFixed(2)}m`
+                    : measureMode
+                    ? `Pick ${2 - measurePoints.length} pt`
+                    : 'Measure'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPinMode(!pinMode);
+                  setMeasureMode(false);
+                  setPendingPinCoords(null);
+                }}
+                className={`flex items-center gap-1 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-all cursor-pointer shadow-xl ${
+                  pinMode
+                    ? 'bg-amber-500 text-slate-950 border-amber-300 animate-pulse'
+                    : 'bg-[#0B0F19]/92 text-slate-300 border-[#1F293D] hover:text-amber-300 hover:border-amber-500/50'
+                }`}
+                title="Click anywhere in 3D space to pin a custom POI"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{pinMode ? 'Click 3D Point...' : '+ Pin POI'}</span>
+              </button>
+            </>
+          )}
+
           <button
-            onClick={() => setModelType(modelType === 'scan' ? 'cad' : 'scan')}
-            title="Toggle between Photogrammetric Mesh and Procedural CAD Twin"
-            className="px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-slate-300 hover:text-cyan-300 hover:bg-[#172033] transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden sm:inline">
-              {modelType === 'scan' ? 'Scan Mesh' : 'CAD Twin'}
-            </span>
-          </button>
-
-          <div className="w-[1px] h-5 bg-[#1F293D] mx-0.5" />
-
-          {/* Walk / Orbit toggle */}
-          <button
-            onClick={() => setWalkMode(!walkMode)}
-            title={walkMode ? 'Switch to Orbit Controls' : 'Switch to First-Person Roaming'}
-            className={`p-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              walkMode
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-cyan-glow'
-                : 'text-slate-400 hover:text-white hover:bg-[#172033]'
+            type="button"
+            onClick={() => setShowInspector(!showInspector)}
+            className={`p-2 rounded-xl border backdrop-blur-xl transition-all shadow-xl cursor-pointer ${
+              showInspector
+                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                : 'bg-[#0B0F19]/92 border-[#1F293D] text-slate-400 hover:text-white'
             }`}
+            title="3D Section Crop, Shading & Alignment Inspector"
           >
-            <Footprints className="w-4 h-4" />
-            <span className="hidden sm:inline">{walkMode ? 'Free-Roaming' : 'Orbit'}</span>
+            <Sliders className="w-4 h-4" />
           </button>
 
           <button
+            type="button"
             onClick={resetCamera}
-            title="Reset View"
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-[#172033] transition-all cursor-pointer"
+            className="p-2 rounded-xl bg-[#0B0F19]/92 backdrop-blur-xl border border-[#1F293D] text-slate-400 hover:text-white hover:border-cyan-500/50 transition-all shadow-xl cursor-pointer"
+            title="Reset Camera Inside Room"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
 
           <button
-            onClick={toggleFullscreen}
-            title="Fullscreen"
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-[#172033] transition-all cursor-pointer"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="p-2 rounded-xl bg-[#0B0F19]/92 backdrop-blur-xl border border-[#1F293D] text-slate-400 hover:text-cyan-300 hover:border-cyan-500/50 transition-all shadow-xl cursor-pointer"
+            title="Load Custom GLB / PLY / SPLAT"
           >
-            <Maximize2 className="w-4 h-4" />
+            <Upload className="w-4 h-4" />
           </button>
 
-          {/* Load Custom GLB */}
           <button
-            onClick={() => fileInputRef.current?.click()}
-            title="Upload Custom .GLB 3D Scan"
-            className="p-2 rounded-xl text-slate-500 hover:text-cyan-300 hover:bg-[#172033] transition-all cursor-pointer"
+            type="button"
+            onClick={toggleFullscreen}
+            className="p-2 rounded-xl bg-[#0B0F19]/92 backdrop-blur-xl border border-[#1F293D] text-slate-400 hover:text-white hover:border-cyan-500/50 transition-all shadow-xl cursor-pointer"
+            title="Fullscreen"
           >
-            <Upload className="w-3.5 h-3.5" />
+            <Maximize2 className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* ── WALK MODE INSTRUCTIONS BANNER ── */}
-      {walkMode && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-[#0B0F19]/90 backdrop-blur-2xl px-4 py-2 rounded-2xl border border-cyan-500/40 shadow-2xl z-10 pointer-events-none">
-          <span className="text-[11px] sm:text-xs font-mono text-cyan-300 font-bold">
-            WASD / Arrow Keys or Virtual D-Pad to walk • Mouse / Swipe to look
-          </span>
-        </div>
-      )}
-
-      {/* ── VIRTUAL TOUCH D-PAD FOR MOBILE / TOUCH SCREENS ── */}
-      {walkMode && (
-        <div className="absolute bottom-20 left-6 z-30 md:hidden select-none">
-          <div className="relative w-32 h-32 rounded-full bg-[#0B0F19]/80 backdrop-blur-xl border border-cyan-500/30 p-2 shadow-2xl">
-            {/* Forward Button */}
+      {/* ── COLLAPSIBLE 3D INSPECTOR DRAWER (Shading / Section Box / Align) ── */}
+      {showInspector && (
+        <div className="absolute top-16 right-3 z-20 w-68 bg-[#0B0F19]/95 backdrop-blur-2xl border border-cyan-500/40 rounded-2xl p-4 shadow-2xl space-y-3.5 text-xs">
+          <div className="flex items-center justify-between border-b border-[#1F293D] pb-2">
+            <span className="font-mono font-bold text-cyan-400">3D VIEWPORT INSPECTOR</span>
             <button
-              onMouseDown={() => setTouchState((prev) => ({ ...prev, forward: true }))}
-              onMouseUp={() => setTouchState((prev) => ({ ...prev, forward: false }))}
-              onTouchStart={() => setTouchState((prev) => ({ ...prev, forward: true }))}
-              onTouchEnd={() => setTouchState((prev) => ({ ...prev, forward: false }))}
-              className="absolute top-1 left-1/2 -translate-x-1/2 w-9 h-9 rounded-xl bg-cyan-500/20 active:bg-cyan-500/40 text-cyan-300 border border-cyan-500/40 flex items-center justify-center cursor-pointer shadow-cyan-glow"
-              aria-label="Walk Forward"
+              type="button"
+              onClick={() => setShowInspector(false)}
+              className="text-slate-400 hover:text-white cursor-pointer"
             >
-              <ChevronUp className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
+          </div>
 
-            {/* Backward Button */}
-            <button
-              onMouseDown={() => setTouchState((prev) => ({ ...prev, backward: true }))}
-              onMouseUp={() => setTouchState((prev) => ({ ...prev, backward: false }))}
-              onTouchStart={() => setTouchState((prev) => ({ ...prev, backward: true }))}
-              onTouchEnd={() => setTouchState((prev) => ({ ...prev, backward: false }))}
-              className="absolute bottom-1 left-1/2 -translate-x-1/2 w-9 h-9 rounded-xl bg-cyan-500/20 active:bg-cyan-500/40 text-cyan-300 border border-cyan-500/40 flex items-center justify-center cursor-pointer shadow-cyan-glow"
-              aria-label="Walk Backward"
-            >
-              <ChevronDown className="w-5 h-5" />
-            </button>
+          {/* Material / Shading Selector */}
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-mono text-slate-400 uppercase font-bold">Surface Shading</span>
+            <div className="grid grid-cols-3 gap-1">
+              {(['photo', 'pbr', 'wireframe'] as ShadingMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setShadingMode(m)}
+                  className={`py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer border ${
+                    shadingMode === m
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
+                      : 'bg-[#111827] text-slate-400 border-[#1F293D] hover:text-white'
+                  }`}
+                >
+                  {m === 'photo' ? 'Photo' : m === 'pbr' ? 'Studio' : 'Wire'}
+                </button>
+              ))}
+            </div>
+          </div>
 
-            {/* Left Button */}
-            <button
-              onMouseDown={() => setTouchState((prev) => ({ ...prev, left: true }))}
-              onMouseUp={() => setTouchState((prev) => ({ ...prev, left: false }))}
-              onTouchStart={() => setTouchState((prev) => ({ ...prev, left: true }))}
-              onTouchEnd={() => setTouchState((prev) => ({ ...prev, left: false }))}
-              className="absolute left-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-cyan-500/20 active:bg-cyan-500/40 text-cyan-300 border border-cyan-500/40 flex items-center justify-center cursor-pointer shadow-cyan-glow"
-              aria-label="Strafe Left"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
+          {/* Section Box Ceiling Crop Slider */}
+          <div className="space-y-1.5">
+            <div className="flex justify-between font-mono text-[10px]">
+              <span className="text-slate-400 font-bold">CEILING SECTION CROP</span>
+              <span className="text-cyan-300 font-bold">{transform.cropYMax}%</span>
+            </div>
+            <input
+              type="range"
+              min={35}
+              max={100}
+              value={transform.cropYMax}
+              onChange={(e) => setTransform((t) => ({ ...t, cropYMax: Number(e.target.value) }))}
+              className="w-full h-1.5 bg-slate-800 rounded-lg accent-cyan-400 cursor-pointer"
+            />
+          </div>
 
-            {/* Right Button */}
-            <button
-              onMouseDown={() => setTouchState((prev) => ({ ...prev, right: true }))}
-              onMouseUp={() => setTouchState((prev) => ({ ...prev, right: false }))}
-              onTouchStart={() => setTouchState((prev) => ({ ...prev, right: true }))}
-              onTouchEnd={() => setTouchState((prev) => ({ ...prev, right: false }))}
-              className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-cyan-500/20 active:bg-cyan-500/40 text-cyan-300 border border-cyan-500/40 flex items-center justify-center cursor-pointer shadow-cyan-glow"
-              aria-label="Strafe Right"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-
-            {/* Center Eye */}
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
-              <Eye className="w-3 h-3 text-cyan-400" />
+          {/* Quick 90 deg Yaw Rotation */}
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-mono text-slate-400 uppercase font-bold">Rotate Scan (Y Axis)</span>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTransform((t) => ({ ...t, rotY: t.rotY - 90 }))}
+                className="flex-1 py-1.5 rounded-lg bg-[#111827] border border-[#1F293D] hover:border-cyan-500/50 text-slate-200 font-mono text-[11px] cursor-pointer"
+              >
+                -90°
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransform((t) => ({ ...t, rotY: t.rotY + 90 }))}
+                className="flex-1 py-1.5 rounded-lg bg-[#111827] border border-[#1F293D] hover:border-cyan-500/50 text-slate-200 font-mono text-[11px] cursor-pointer"
+              >
+                +90°
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransform(DEFAULT_TRANSFORM)}
+                className="flex-1 py-1.5 rounded-lg bg-[#111827] border border-[#1F293D] hover:border-amber-500/50 text-amber-300 font-mono text-[11px] cursor-pointer"
+              >
+                Reset
+              </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* ── CUSTOM POI PIN POPUP FORM ── */}
+      {pendingPinCoords && (
+        <form
+          onSubmit={handleSaveCustomPoi}
+          className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 w-80 bg-[#0B0F19]/95 backdrop-blur-2xl border border-amber-400/60 rounded-2xl p-4 shadow-2xl space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono font-bold text-amber-300 flex items-center gap-1.5">
+              <MapPin className="w-4 h-4" />
+              PIN CUSTOM 3D POI
+            </span>
+            <button
+              type="button"
+              onClick={() => setPendingPinCoords(null)}
+              className="text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="text-[10px] font-mono text-slate-400">
+            Coordinates: ({pendingPinCoords.x}m, {pendingPinCoords.y}m, {pendingPinCoords.z}m)
+          </div>
+          <input
+            type="text"
+            autoFocus
+            value={newPoiName}
+            onChange={(e) => setNewPoiName(e.target.value)}
+            placeholder="Label name (e.g. Side Lamp, Bookshelf)"
+            className="w-full px-3 py-2 rounded-xl bg-[#111827] border border-[#1F293D] text-xs text-white focus:outline-none focus:border-amber-400"
+          />
+          <select
+            value={newPoiCategory}
+            onChange={(e) => setNewPoiCategory(e.target.value as POICategory)}
+            className="w-full px-3 py-2 rounded-xl bg-[#111827] border border-[#1F293D] text-xs text-slate-200 focus:outline-none"
+          >
+            <option value="Study Area">Study Area / Desk Item</option>
+            <option value="Faculty Room">Rest / Seating Zone</option>
+            <option value="Reception">Storage / Furniture</option>
+            <option value="Entrance">Entry / Portal</option>
+          </select>
+          <button
+            type="submit"
+            className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Save & Index into A* NavMesh</span>
+          </button>
+        </form>
+      )}
+
+      {/* ── VR WALK MODE GUIDE & MOBILE TOUCH D-PAD ── */}
+      {cameraMode === 'walk' && (
+        <div className="absolute bottom-[106px] sm:bottom-[110px] inset-x-0 flex flex-col items-center gap-2 z-20 pointer-events-none">
+          <div className="bg-[#0B0F19]/92 backdrop-blur-xl border border-emerald-500/50 px-3.5 py-1.5 rounded-full shadow-2xl flex items-center gap-2 text-[11px] pointer-events-auto">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+            <span className="font-mono text-emerald-300 font-bold">VR Roam:</span>
+            <span className="text-slate-300 font-mono">
+              Drag to Look • <kbd className="px-1 rounded bg-white/10 text-white">WASD</kbd> Walk • <kbd className="px-1 rounded bg-white/10 text-white">Shift</kbd> Sprint
+            </span>
+          </div>
+
+          <div className="sm:hidden flex flex-col items-center gap-1 bg-[#0B0F19]/90 p-2 rounded-2xl border border-[#1F293D] pointer-events-auto">
+            <button
+              type="button"
+              onMouseDown={() => setTouchState((s) => ({ ...s, forward: true }))}
+              onMouseUp={() => setTouchState((s) => ({ ...s, forward: false }))}
+              onTouchStart={() => setTouchState((s) => ({ ...s, forward: true }))}
+              onTouchEnd={() => setTouchState((s) => ({ ...s, forward: false }))}
+              className="p-2 rounded-xl bg-white/5 active:bg-cyan-500/30 text-white"
+            >
+              <ChevronUp className="w-4 h-4" />
+            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onMouseDown={() => setTouchState((s) => ({ ...s, left: true }))}
+                onMouseUp={() => setTouchState((s) => ({ ...s, left: false }))}
+                onTouchStart={() => setTouchState((s) => ({ ...s, left: true }))}
+                onTouchEnd={() => setTouchState((s) => ({ ...s, left: false }))}
+                className="p-2 rounded-xl bg-white/5 active:bg-cyan-500/30 text-white"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={() => setTouchState((s) => ({ ...s, backward: true }))}
+                onMouseUp={() => setTouchState((s) => ({ ...s, backward: false }))}
+                onTouchStart={() => setTouchState((s) => ({ ...s, backward: true }))}
+                onTouchEnd={() => setTouchState((s) => ({ ...s, backward: false }))}
+                className="p-2 rounded-xl bg-white/5 active:bg-cyan-500/30 text-white"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={() => setTouchState((s) => ({ ...s, right: true }))}
+                onMouseUp={() => setTouchState((s) => ({ ...s, right: false }))}
+                onTouchStart={() => setTouchState((s) => ({ ...s, right: true }))}
+                onTouchEnd={() => setTouchState((s) => ({ ...s, right: false }))}
+                className="p-2 rounded-xl bg-white/5 active:bg-cyan-500/30 text-white"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── LIVE 2D SPATIAL RADAR MINIMAP (Round 1 Feedback #6) ── */}
+      {!compact && !webglError && (
+        <div className="absolute bottom-3 right-3 z-20 pointer-events-auto hidden md:block">
+          <LivePositionMinimap telemetry={telemetry} />
+        </div>
+      )}
+
+      {/* ── ACTIVE TAPE MEASURE READOUT BANNER ── */}
+      {!compact && measureMode && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-[#0B0F19]/95 backdrop-blur-xl border border-emerald-500/50 px-3.5 py-1.5 rounded-full shadow-2xl flex items-center gap-2.5 text-[11px] font-mono pointer-events-auto">
+          <Ruler className="w-3.5 h-3.5 text-emerald-400" />
+          {measureDistanceMeters !== null ? (
+            <span className="text-emerald-300 font-bold">
+              Measured: {measureDistanceMeters.toFixed(3)} m ({Math.round(measureDistanceMeters * 100)} cm)
+            </span>
+          ) : (
+            <span className="text-slate-300">
+              Click {2 - measurePoints.length} point{2 - measurePoints.length > 1 ? 's' : ''} on 3D mesh to measure metric span
+            </span>
+          )}
+          {measurePoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setMeasurePoints([])}
+              className="text-slate-400 hover:text-white underline cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* POI Modal when clicked */}
+      <PoiDetailModal />
     </div>
   );
 };

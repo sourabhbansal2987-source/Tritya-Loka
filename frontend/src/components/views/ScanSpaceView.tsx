@@ -67,16 +67,6 @@ export const ScanSpaceView: React.FC = () => {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const handleLoadSampleVideo = () => {
-    setVideoFile(null);
-    setVideoUrl('/sample_scan.mp4');
-    setVideoDuration(6);
-    setVideoResolution('1280x720 (4K Scan Stream)');
-    setVideoSizeMb(1.33);
-    setFileCount(180);
-    setVenueName(`${building.name} (SOP Scan)`);
-  };
-
   // Video Upload State
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -145,7 +135,7 @@ export const ScanSpaceView: React.FC = () => {
   // Auto-prompt and launch simulation when job reaches 100% completed
   useEffect(() => {
     if (activeJob && activeJob.status === 'completed') {
-      const targetModel = normalizeModelUrl(activeJob.output_model_url) || '/models/trityalok_scan_clean.glb';
+      const targetModel = normalizeModelUrl(activeJob.output_model_url) || './models/trityalok_scan_clean.glb';
       setActiveModelUrl(targetModel);
       setTwinDisplayType('scan');
       setIsCompletionModalOpen(true);
@@ -456,7 +446,7 @@ export const ScanSpaceView: React.FC = () => {
       sizeMb = 28.5;
     }
 
-    startReconstructionJob(venueName, finalType, fileCount, sizeMb, '/models/trityalok_scan_clean.glb');
+    startReconstructionJob(venueName, finalType, fileCount, sizeMb, './models/trityalok_scan_clean.glb');
   };
 
   const currentJob = activeJob || jobs[0];
@@ -690,19 +680,23 @@ export const ScanSpaceView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Instant Valid Sample Video Button */}
+                    {/* Quick Switch to Calibrated Dataset */}
                     <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl bg-gradient-to-r from-cyan-500/10 via-[#111827] to-[#111827] border border-cyan-500/30">
                       <div className="flex items-center gap-2 text-xs">
-                        <Play className="w-4 h-4 text-cyan-400 fill-cyan-400/30 flex-shrink-0" />
-                        <span className="text-slate-300 text-xs">No scan video on your device?</span>
+                        <Box className="w-4 h-4 text-cyan-400 flex-shrink-0" />
+                        <span className="text-slate-300 text-xs">Want to inspect an already calibrated space?</span>
                       </div>
                       <button
                         type="button"
-                        onClick={handleLoadSampleVideo}
+                        onClick={() => {
+                          setSelectedMethod('sample');
+                          setVenueName(building.name);
+                          setFileCount(240);
+                        }}
                         className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400/50 hover:border-cyan-400 text-xs font-bold shadow-cyan-glow transition-all flex items-center justify-center gap-2 cursor-pointer"
                       >
-                        <Film className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>🎬 Load Valid 4K Sample Video</span>
+                        <Box className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Use Calibrated Preloaded Space</span>
                       </button>
                     </div>
                   </div>

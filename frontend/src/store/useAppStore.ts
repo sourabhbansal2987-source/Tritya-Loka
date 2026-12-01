@@ -157,15 +157,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   building: HOME_APARTMENT_DATA,
   setBuilding: (newBuilding) => {
     const firstFloor = newBuilding.floors[0]?.id ?? 1;
-    const firstNode = newBuilding.nodes[0]?.id ?? '';
-    const firstPoi = newBuilding.pois[0]?.id ?? null;
-    const secondNode = newBuilding.nodes.find(n => n.poi_id === firstPoi)?.id ?? (newBuilding.nodes[1]?.id ?? null);
+    const walkableNodes = newBuilding.nodes.filter(n => n.walkable);
+    const firstNode = walkableNodes[0]?.id ?? newBuilding.nodes[0]?.id ?? '';
+    const defaultDestPoi = newBuilding.pois[1]?.id ?? newBuilding.pois[0]?.id ?? null;
+    const destNode =
+      newBuilding.nodes.find(n => n.poi_id === defaultDestPoi)?.id ??
+      (walkableNodes[1]?.id ?? null);
     set({
       building: newBuilding,
+      activeModelUrl: newBuilding.model_url || './models/trityalok_scan_clean.glb',
+      twinDisplayType: 'scan',
       selectedFloorId: firstFloor,
       startNodeId: firstNode,
-      destinationPoiId: firstPoi,
-      destinationNodeId: secondNode,
+      destinationPoiId: defaultDestPoi,
+      destinationNodeId: destNode,
       selectedPoi: null,
       selectedRoom: null,
       activeRoute: null,

@@ -1,19 +1,137 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
 import { useAppStore } from '../../store/useAppStore';
+import { Building } from '../../types';
 
 interface RoomDigitalTwinMeshProps {
   cutawayMode?: boolean;
 }
 
 /**
+ * Dynamic 1:1 CAD Digital Twin generated from any calibrated Building's
+ * boundary polygon, rooms, and obstacle footprints.
+ */
+const DynamicSpaceCadTwin: React.FC<{
+  building: Building;
+  cutawayMode: boolean;
+  showObstacles: boolean;
+}> = ({ building, cutawayMode, showObstacles }) => {
+  const floor = building.floors[0];
+  const wallHeight = cutawayMode ? 1.85 : 2.65;
+  const wallSide = cutawayMode ? THREE.FrontSide : THREE.DoubleSide;
+
+  const { floorGeo, centerX, centerZ, span, walls } = useMemo(() => {
+    const pts = floor?.boundary?.length
+      ? floor.boundary
+      : [
+          { x: -2, y: 0, z: -2 },
+          { x: 2, y: 0, z: -2 },
+          { x: 2, y: 0, z: 2 },
+          { x: -2, y: 0, z: 2 },
+        ];
+    const xs = pts.map((p) => p.x);
+    const zs = pts.map((p) => p.z);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minZ = Math.min(...zs);
+    const maxZ = Math.max(...zs);
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const maxSpan = Math.max(3, maxX - minX, maxZ - minZ);
+
+    const shape = new THREE.Shape();
+    pts.forEach((p, idx) => {
+      if (idx === 0) shape.moveTo(p.x, -p.z);
+      else shape.lineTo(p.x, -p.z);
+    });
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+
+    const wallSegments = pts.map((p1, idx) => {
+      const p2 = pts[(idx + 1) % pts.length];
+      const dx = p2.x - p1.x;
+      const dz = p2.z - p1.z;
+      const len = Math.hypot(dx, dz);
+      const midX = (p1.x + p2.x) * 0.5;
+      const midZ = (p1.z + p2.z) * 0.5;
+      // Rotate plane so it lies along p1->p2
+      const yaw = -Math.atan2(dz, dx);
+      return { len, midX, midZ, yaw };
+    });
+
+    return { floorGeo: geo, centerX: cx, centerZ: cz, span: maxSpan, walls: wallSegments };
+  }, [floor]);
+
+  return (
+    <group name={`DynamicCadTwin_${building.id}`}>
+      {/* Floor Slab */}
+      <mesh geometry={floorGeo} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.005, 0]} receiveShadow>
+        <meshStandardMaterial color="#0C1322" roughness={0.35} metalness={0.5} side={THREE.DoubleSide} />
+      </mesh>
+      <gridHelper args={[Math.ceil(span + 2), Math.max(8, Math.ceil(span * 2)), '#00F2FE', '#1E293B']} position={[centerX, 0.006, centerZ]} />
+
+      {/* Perimeter Walls */}
+      {walls.map((w, idx) => (
+        <mesh
+          key={idx}
+          position={[w.midX, wallHeight * 0.5, w.midZ]}
+          rotation={[0, w.yaw, 0]}
+        >
+          <planeGeometry args={[w.len, wallHeight]} />
+          <meshStandardMaterial color="#0F172A" transparent opacity={0.55} roughness={0.25} side={wallSide} />
+          <Edges color="#38BDF8" />
+        </mesh>
+      ))}
+
+      {/* Room Zone Footprints */}
+      {floor?.rooms?.map((room) => {
+        if (!room.bounds || room.bounds.length < 3) return null;
+        const rxs = room.bounds.map((p) => p.x);
+        const rzs = room.bounds.map((p) => p.z);
+        const rw = Math.max(0.4, Math.max(...rxs) - Math.min(...rxs));
+        const rd = Math.max(0.4, Math.max(...rzs) - Math.min(...rzs));
+        const rcx = (Math.min(...rxs) + Math.max(...rxs)) * 0.5;
+        const rcz = (Math.min(...rzs) + Math.max(...rzs)) * 0.5;
+        return (
+          <mesh key={room.id} position={[rcx, 0.015, rcz]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[rw, rd]} />
+            <meshBasicMaterial color={room.color_code || '#00F2FE'} transparent opacity={0.18} />
+            <Edges color={room.color_code || '#00F2FE'} />
+          </mesh>
+        );
+      })}
+
+      {/* Obstacles */}
+      {building.obstacles.map((obs) => {
+        if (!obs.active && !showObstacles) return null;
+        const isHaz = obs.active && obs.type === 'temporary';
+        if (!obs.active) return null;
+        return (
+          <mesh
+            key={obs.id}
+            position={[obs.coordinates.x, obs.dimensions.y * 0.5, obs.coordinates.z]}
+            castShadow
+          >
+            <boxGeometry args={[obs.dimensions.x, obs.dimensions.y, obs.dimensions.z]} />
+            <meshStandardMaterial
+              color={isHaz ? '#EF4444' : '#1E293B'}
+              transparent
+              opacity={isHaz ? 0.82 : 0.45}
+            />
+            <Edges color={isHaz ? '#FCA5A5' : '#EF4444'} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+};
+
+/**
  * ROOM DIGITAL TWIN CAD MESH
- * Reconstructed 1:1 against cleaned photogrammetry ground truth (trityalok_scan_clean.glb):
- * - Main Room Footprint: X in [-1.55, +0.85]m (2.40m), Z in [-1.75, +1.80]m (3.55m)
- * - Doorway Corridor Alcove (NE): X in [+0.85, +1.95]m, Z in [-1.75, -0.65]m
- * - Height: 2.60m (auto-trimmed cleanly in Dollhouse Cutaway mode)
+ * Preserves 1:1 calibrated geometry for trityalok_resident_space and delegates
+ * all other reconstructed multi-room spaces to DynamicSpaceCadTwin.
  */
 export const RoomDigitalTwinMesh: React.FC<RoomDigitalTwinMeshProps> = ({ cutawayMode = false }) => {
   const { showObstacles, building } = useAppStore();
@@ -29,6 +147,16 @@ export const RoomDigitalTwinMesh: React.FC<RoomDigitalTwinMeshProps> = ({ cutawa
       pulseLightRef.current.intensity = 1.0 + Math.sin(t * 2.5) * 0.2;
     }
   });
+
+  if (building.id !== 'trityalok_resident_space') {
+    return (
+      <DynamicSpaceCadTwin
+        building={building}
+        cutawayMode={cutawayMode}
+        showObstacles={showObstacles}
+      />
+    );
+  }
 
   return (
     <group name="ScannedRoomDigitalTwin">

@@ -49,12 +49,16 @@ app.add_middleware(
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 BUILDINGS: Dict[str, Building] = {}
 
-for fname in ("iitb_building.json", "home_apartment.json"):
-    fpath = os.path.join(DATA_DIR, fname)
-    if os.path.exists(fpath):
-        with open(fpath, "r", encoding="utf-8") as f:
-            bdata = json.load(f)
-            BUILDINGS[bdata["id"]] = Building(**bdata)
+for fname in sorted(os.listdir(DATA_DIR)):
+    if fname.endswith(".json"):
+        fpath = os.path.join(DATA_DIR, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                bdata = json.load(f)
+                if isinstance(bdata, dict) and "id" in bdata and "floors" in bdata:
+                    BUILDINGS[bdata["id"]] = Building(**bdata)
+        except Exception as exc:
+            print(f"[WARN] Skipping invalid building JSON {fname}: {exc}")
 
 DEFAULT_BUILDING_ID = (
     "trityalok_resident_space"

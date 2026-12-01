@@ -134,10 +134,10 @@ export const DashboardView: React.FC = () => {
             <Building2 className="w-4 h-4 text-amber-400 group-hover:scale-110 transition-transform" />
           </div>
           <div className="mt-2 text-3xl font-extrabold text-white font-mono">
-            0{building.pois.length} <span className="text-xs font-sans text-slate-500 font-normal">Real POIs</span>
+            {String(building.pois.length).padStart(2, '0')} <span className="text-xs font-sans text-slate-500 font-normal">Real POIs</span>
           </div>
           <div className="mt-1 text-[10.5px] text-amber-400 font-mono flex items-center gap-1 font-semibold truncate">
-            <span>Bed • Desk • Wall • Entry</span>
+            <span>{building.pois.slice(0, 4).map((p) => p.name.split(' ')[0]).join(' • ')}</span>
           </div>
         </div>
       </div>
@@ -231,26 +231,34 @@ export const DashboardView: React.FC = () => {
                 {building.name}
               </h4>
               <p className="text-xs text-slate-400 leading-relaxed mt-1">
-                Denoised monocular scan (222,691 faces, 2K sRGB textures) calibrated to physical room footprint with synchronized CAD twin & A* NavMesh.
+                Denoised monocular scan ({(building.mesh_stats?.triangles ?? 222691).toLocaleString()} faces, {building.mesh_stats?.size_mb ?? 7.09} MB GLB) calibrated to physical space footprint with synchronized CAD twin &amp; A* NavMesh.
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-2 border-t border-[#1F293D]">
               <div className="p-2.5 rounded-xl bg-[#111827]">
                 <div className="text-slate-500 text-[10px]">CLEAN VERTICES</div>
-                <div className="text-slate-200 font-bold">123,163</div>
+                <div className="text-slate-200 font-bold">{(building.mesh_stats?.vertices ?? 123163).toLocaleString()}</div>
               </div>
               <div className="p-2.5 rounded-xl bg-[#111827]">
                 <div className="text-slate-500 text-[10px]">FOOTPRINT</div>
-                <div className="text-slate-200 font-bold">3.5m × 3.6m</div>
+                <div className="text-slate-200 font-bold">
+                  {(() => {
+                    const pts = building.floors[0]?.boundary || [];
+                    if (!pts.length) return '3.5m × 3.6m';
+                    const xs = pts.map((p) => p.x);
+                    const zs = pts.map((p) => p.z);
+                    return `${(Math.max(...xs) - Math.min(...xs)).toFixed(1)}m × ${(Math.max(...zs) - Math.min(...zs)).toFixed(1)}m`;
+                  })()}
+                </div>
               </div>
               <div className="p-2.5 rounded-xl bg-[#111827]">
                 <div className="text-slate-500 text-[10px]">FRAME OVERLAP</div>
-                <div className="text-emerald-400 font-bold">78.4%</div>
+                <div className="text-emerald-400 font-bold">{building.mesh_stats?.overlap_pct ?? 78.4}%</div>
               </div>
               <div className="p-2.5 rounded-xl bg-[#111827]">
-                <div className="text-slate-500 text-[10px]">LASER ACCURACY</div>
-                <div className="text-cyan-400 font-bold">0.62 cm MAE</div>
+                <div className="text-slate-500 text-[10px]">CALIBRATION ERROR</div>
+                <div className="text-cyan-400 font-bold">{building.mesh_stats?.mae_cm ?? 0.62} cm MAE</div>
               </div>
             </div>
 

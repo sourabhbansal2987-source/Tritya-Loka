@@ -1,0 +1,8 @@
+{
+  "command": "python3 main.py",
+  "build_path": "./build_catalyst",
+  "stack": "python_3_12",
+  "memory": 512,
+  "catalyst_auth": false,
+  "env_variables": {}
+}

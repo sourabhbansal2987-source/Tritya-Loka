@@ -89,12 +89,24 @@ export interface Floor {
   boundary: Coordinate3D[];
 }
 
+export interface MeshStats {
+  vertices: number;
+  triangles: number;
+  size_mb: number;
+  overlap_pct: number;
+  mae_cm: number;
+}
+
 export interface Building {
   id: string;
   name: string;
   code: string;
   institution: string;
   total_floors: number;
+  model_url?: string;
+  default_spawn?: Coordinate3D;
+  default_target?: Coordinate3D;
+  mesh_stats?: MeshStats;
   floors: Floor[];
   pois: POI[];
   nodes: NavigationNode[];

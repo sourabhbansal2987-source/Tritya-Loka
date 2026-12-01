@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 backend/generated_models/
 backend/uploads/
+backend/build_catalyst/
 
 # Editor and Assistant metadata
 .claude/

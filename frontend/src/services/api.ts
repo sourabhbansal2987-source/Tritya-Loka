@@ -12,7 +12,7 @@ export const getBackendUrl = (): string => {
   if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
     return 'http://localhost:8000';
   }
-  return 'https://trityalok-backend.onrender.com';
+  return 'https://trityalok.development.catalystappsail.in';
 };
 
 export const BACKEND_URL = getBackendUrl();

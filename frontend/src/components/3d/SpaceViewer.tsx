@@ -43,8 +43,64 @@ import { AnimatedAvatar } from './AnimatedAvatar';
 import { SpatialOverlays3D } from './SpatialOverlays3D';
 import { LivePositionMinimap } from './LivePositionMinimap';
 import { PoiDetailModal } from '../common/PoiDetailModal';
-import { POICategory } from '../../types';
+import { Building, POICategory } from '../../types';
 import { createPoiOnBackend, BACKEND_URL } from '../../services/api';
+
+/* ── Shared Dynamic Space Bounds & Camera Anchors ── */
+function computeSpaceMetrics(building: Building) {
+  const pts = building.floors[0]?.boundary?.length
+    ? building.floors[0].boundary
+    : [
+        { x: -1.55, y: 0, z: -1.75 },
+        { x: 1.95, y: 0, z: -1.75 },
+        { x: 1.95, y: 0, z: -0.65 },
+        { x: 0.85, y: 0, z: -0.65 },
+        { x: 0.85, y: 0, z: 1.8 },
+        { x: -1.55, y: 0, z: 1.8 },
+      ];
+  const xs = pts.map((p) => p.x);
+  const zs = pts.map((p) => p.z);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minZ = Math.min(...zs);
+  const maxZ = Math.max(...zs);
+  const centerX = (minX + maxX) * 0.5;
+  const centerZ = (minZ + maxZ) * 0.5;
+  const spanX = Math.max(1.5, maxX - minX);
+  const spanZ = Math.max(1.5, maxZ - minZ);
+  const maxSpan = Math.max(spanX, spanZ);
+
+  const isBenchmark = building.id === 'trityalok_resident_space';
+  const spawn = building.default_spawn
+    ? [building.default_spawn.x, building.default_spawn.y, building.default_spawn.z]
+    : isBenchmark
+    ? [0.35, 1.48, 0.72]
+    : [centerX + spanX * 0.08, 1.48, centerZ + spanZ * 0.14];
+  const target = building.default_target
+    ? [building.default_target.x, building.default_target.y, building.default_target.z]
+    : isBenchmark
+    ? [-0.35, 0.85, -0.45]
+    : [centerX, 0.9, centerZ];
+
+  return {
+    pts,
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    centerX,
+    centerZ,
+    spanX,
+    spanZ,
+    maxSpan,
+    spawn,
+    target,
+    box3: new THREE.Box3(
+      new THREE.Vector3(minX - 0.1, 0, minZ - 0.1),
+      new THREE.Vector3(maxX + 0.1, 2.8, maxZ + 0.1)
+    ),
+  };
+}
 
 /* ── Camera Presets ── */
 export type CameraViewMode = 'interior' | 'walk' | 'dollhouse' | 'floorplan';
@@ -130,14 +186,15 @@ const PrebuiltModel: React.FC<PrebuiltModelProps> = ({
 
   useEffect(() => {
     if (!scene) return;
-    // Note: trityalok_scan_clean.glb is already floor-grounded (Y=0) & room-centered!
-    // Apply lightweight center check ONLY for third-party arbitrary uploaded GLBs
-    if (!url.includes('trityalok_scan_clean.glb')) {
+    // Calibrated project GLBs in ./models/ are already floor-grounded (Y=0) & room-centered!
+    // Apply lightweight center check ONLY for arbitrary third-party uploaded GLBs.
+    const isCalibratedAsset = url.includes('/models/') || url.includes('./models/');
+    if (!isCalibratedAsset) {
       const box = new THREE.Box3().setFromObject(scene);
       const center = box.getCenter(new THREE.Vector3());
       const size = box.getSize(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const normScale = maxDim > 6 || maxDim < 1.5 ? 3.5 / maxDim : 1.0;
+      const normScale = maxDim > 12 || maxDim < 1.5 ? 4.5 / maxDim : 1.0;
       scene.scale.setScalar(normScale);
       scene.position.set(-center.x * normScale, -box.min.y * normScale, -center.z * normScale);
     } else {
@@ -313,20 +370,17 @@ const Spatial2DFallback: React.FC<{
   twinDisplayType: 'scan' | 'cad' | 'overlay';
 }> = ({ onRetryWebGL, twinDisplayType }) => {
   const { building, selectedPoi, setSelectedPoi, setIsPoiModalOpen, activeRoute } = useAppStore();
-  // Map world coordinates X [-1.85..2.25], Z [-2.05..2.10] -> SVG viewBox 0..410 x 0..415
-  const toX = (x: number) => ((x + 1.85) / 4.1) * 410;
-  const toY = (z: number) => ((z + 2.05) / 4.15) * 415;
+  const metrics = useMemo(() => computeSpaceMetrics(building), [building]);
+  const pad = 0.45;
+  const bMinX = metrics.minX - pad;
+  const bSpanX = Math.max(1, metrics.spanX + pad * 2);
+  const bMinZ = metrics.minZ - pad;
+  const bSpanZ = Math.max(1, metrics.spanZ + pad * 2);
+  const toX = (x: number) => ((x - bMinX) / bSpanX) * 410;
+  const toY = (z: number) => ((z - bMinZ) / bSpanZ) * 415;
 
-  const roomPoints = [
-    [-1.55, -1.75],
-    [1.95, -1.75],
-    [1.95, -0.65],
-    [0.85, -0.65],
-    [0.85, 1.80],
-    [-1.55, 1.80],
-  ]
-    .map(([x, z]) => `${toX(x)},${toY(z)}`)
-    .join(' ');
+  const roomPoints = metrics.pts.map((p) => `${toX(p.x).toFixed(1)},${toY(p.z).toFixed(1)}`).join(' ');
+  const floorRooms = building.floors[0]?.rooms || [];
 
   return (
     <div className="relative w-full h-full flex flex-col items-center justify-center bg-[#070A0F] p-4 pt-16 overflow-hidden">
@@ -334,7 +388,7 @@ const Spatial2DFallback: React.FC<{
         viewBox="0 0 410 415"
         className="w-full max-w-[440px] max-h-[82%] drop-shadow-[0_0_24px_rgba(0,242,254,0.12)]"
         role="img"
-        aria-label="Calibrated L-shaped room 2D digital twin floorplan"
+        aria-label="Calibrated space 2D digital twin floorplan"
       >
         <defs>
           <pattern id="bpGrid" width="25" height="25" patternUnits="userSpaceOnUse">
@@ -344,7 +398,7 @@ const Spatial2DFallback: React.FC<{
         <rect width="410" height="415" rx="14" fill="#0B0F19" stroke="#1F293D" />
         <rect width="410" height="415" rx="14" fill="url(#bpGrid)" />
 
-        {/* Calibrated L-shaped Perimeter */}
+        {/* Calibrated Outer Perimeter */}
         <polygon
           points={roomPoints}
           fill={twinDisplayType === 'scan' ? 'rgba(6, 182, 212, 0.08)' : 'rgba(139, 92, 246, 0.1)'}
@@ -352,18 +406,28 @@ const Spatial2DFallback: React.FC<{
           strokeWidth="2.5"
         />
 
-        {/* Calibrated Furniture Footprints (1:1 Match) */}
-        <rect x={toX(-1.42)} y={toY(-0.35)} width={toX(-0.08) - toX(-1.42)} height={toY(1.65) - toY(-0.35)} rx="6" fill="rgba(59,130,246,0.22)" stroke="#60A5FA" strokeDasharray="3 2" />
-        <text x={toX(-0.75)} y={toY(0.65)} textAnchor="middle" fill="#93C5FD" fontSize="9" fontFamily="monospace">BED</text>
-
-        <rect x={toX(-1.45)} y={toY(-1.62)} width={toX(-0.48) - toX(-1.45)} height={toY(-1.12) - toY(-1.62)} rx="4" fill="rgba(34,211,238,0.18)" stroke="#22D3EE" />
-        <text x={toX(-0.96)} y={toY(-1.35)} textAnchor="middle" fill="#67E8F9" fontSize="8" fontFamily="monospace">DESK/CURTAIN</text>
-
-        <rect x={toX(-0.22)} y={toY(-1.68)} width={toX(0.62) - toX(-0.22)} height={toY(-1.35) - toY(-1.68)} rx="3" fill="rgba(168,85,247,0.22)" stroke="#A855F7" />
-        <text x={toX(0.2)} y={toY(-1.48)} textAnchor="middle" fill="#D8B4FE" fontSize="8" fontFamily="monospace">TV WALL</text>
-
-        <rect x={toX(0.22)} y={toY(0.95)} width={toX(0.75) - toX(0.22)} height={toY(1.68) - toY(0.95)} rx="4" fill="rgba(245,158,11,0.18)" stroke="#F59E0B" />
-        <text x={toX(0.48)} y={toY(1.33)} textAnchor="middle" fill="#FCD34D" fontSize="7.5" fontFamily="monospace">RACK</text>
+        {/* Dynamic Zone Footprints */}
+        {floorRooms.map((rm) => {
+          if (!rm.bounds?.length) return null;
+          const rxs = rm.bounds.map((p) => toX(p.x));
+          const rzs = rm.bounds.map((p) => toY(p.z));
+          const poly = rm.bounds.map((p) => `${toX(p.x).toFixed(1)},${toY(p.z).toFixed(1)}`).join(' ');
+          const cx = (Math.min(...rxs) + Math.max(...rxs)) * 0.5;
+          const cy = (Math.min(...rzs) + Math.max(...rzs)) * 0.5;
+          return (
+            <g key={rm.id}>
+              <polygon
+                points={poly}
+                fill={`${rm.color_code || '#38BDF8'}22`}
+                stroke={rm.color_code || '#38BDF8'}
+                strokeDasharray="3 2"
+              />
+              <text x={cx} y={cy} textAnchor="middle" fill="#CBD5E1" fontSize="8" fontFamily="monospace">
+                {rm.name.split(' ').slice(0, 2).join(' ')}
+              </text>
+            </g>
+          );
+        })}
 
         {/* Active A* Route */}
         {activeRoute?.path_coordinates && activeRoute.path_coordinates.length > 1 && (
@@ -418,49 +482,52 @@ const Spatial2DFallback: React.FC<{
 interface CameraControllerProps {
   cameraMode: CameraViewMode;
   orbitRef: React.MutableRefObject<any>;
+  building: Building;
   onTelemetryUpdate?: (data: { x: number; y: number; z: number; heading: number }) => void;
 }
 
-const ROOM_DEPTH_BOUNDS = new THREE.Box3(
-  new THREE.Vector3(-1.6, 0, -1.8),
-  new THREE.Vector3(2.0, 2.7, 1.9)
-);
-
-const CameraController: React.FC<CameraControllerProps> = ({ cameraMode, orbitRef, onTelemetryUpdate }) => {
+const CameraController: React.FC<CameraControllerProps> = ({ cameraMode, orbitRef, building, onTelemetryUpdate }) => {
   const { camera } = useThree();
   const lastReport = useRef(0);
+  const metrics = useMemo(() => computeSpaceMetrics(building), [building]);
 
-  // Snap smoothly when switching camera presets
+  // Snap smoothly when switching camera presets or active building
   useEffect(() => {
+    const [sx, sy, sz] = metrics.spawn;
+    const [tx, ty, tz] = metrics.target;
     if (cameraMode === 'interior') {
-      camera.position.set(0.35, 1.48, 0.72);
+      camera.position.set(sx, sy, sz);
       if (orbitRef.current) {
-        orbitRef.current.target.set(-0.35, 0.85, -0.45);
+        orbitRef.current.target.set(tx, ty, tz);
         orbitRef.current.update();
       } else {
-        camera.lookAt(-0.35, 0.85, -0.45);
+        camera.lookAt(tx, ty, tz);
       }
     } else if (cameraMode === 'walk') {
-      camera.position.set(0.28, 1.48, 0.55);
-      camera.lookAt(-0.45, 1.05, -0.65);
+      camera.position.set(sx, 1.48, sz);
+      camera.lookAt(tx, 1.1, tz);
     } else if (cameraMode === 'dollhouse') {
-      camera.position.set(2.3, 2.9, 2.5);
+      camera.position.set(
+        metrics.centerX + metrics.maxSpan * 0.65,
+        Math.max(2.9, metrics.maxSpan * 0.85),
+        metrics.centerZ + metrics.maxSpan * 0.68
+      );
       if (orbitRef.current) {
-        orbitRef.current.target.set(-0.15, 0.72, 0.0);
+        orbitRef.current.target.set(metrics.centerX, 0.72, metrics.centerZ);
         orbitRef.current.update();
       } else {
-        camera.lookAt(-0.15, 0.72, 0.0);
+        camera.lookAt(metrics.centerX, 0.72, metrics.centerZ);
       }
     } else if (cameraMode === 'floorplan') {
-      camera.position.set(-0.1, 4.9, 0.01);
+      camera.position.set(metrics.centerX, Math.max(4.9, metrics.maxSpan * 1.45), metrics.centerZ + 0.01);
       if (orbitRef.current) {
-        orbitRef.current.target.set(-0.1, 0.0, 0.0);
+        orbitRef.current.target.set(metrics.centerX, 0.0, metrics.centerZ);
         orbitRef.current.update();
       } else {
-        camera.lookAt(-0.1, 0.0, 0.0);
+        camera.lookAt(metrics.centerX, 0.0, metrics.centerZ);
       }
     }
-  }, [cameraMode, camera, orbitRef]);
+  }, [cameraMode, building.id, metrics, camera, orbitRef]);
 
   useFrame((state) => {
     // Adaptive near clipping plane (prevents Z-fighting when orbiting while keeping 0.05m clarity inside room)
@@ -469,7 +536,7 @@ const CameraController: React.FC<CameraControllerProps> = ({ cameraMode, orbitRe
       const targetNear =
         cameraMode === 'walk' || cameraMode === 'interior'
           ? 0.05
-          : Math.max(0.05, Math.min(0.85, ROOM_DEPTH_BOUNDS.distanceToPoint(camera.position) * 0.45));
+          : Math.max(0.05, Math.min(0.85, metrics.box3.distanceToPoint(camera.position) * 0.45));
       if (Math.abs(pCam.near - targetNear) > 0.005) {
         pCam.near = targetNear;
         pCam.updateProjectionMatrix();
@@ -495,18 +562,20 @@ const CameraController: React.FC<CameraControllerProps> = ({ cameraMode, orbitRe
   return null;
 };
 
-/* ── VR First-Person Walk Controller with L-Shaped Collision Boundaries ── */
+/* ── VR First-Person Walk Controller with Dynamic Space Collision Boundaries ── */
 interface VrWalkControlsProps {
   enabled: boolean;
+  building: Building;
   touchState: { forward: boolean; backward: boolean; left: boolean; right: boolean };
 }
 
-const VrWalkControls: React.FC<VrWalkControlsProps> = ({ enabled, touchState }) => {
+const VrWalkControls: React.FC<VrWalkControlsProps> = ({ enabled, building, touchState }) => {
   const { camera, gl } = useThree();
   const keys = useRef<Record<string, boolean>>({});
   const isPointerDown = useRef(false);
   const prevPointer = useRef({ x: 0, y: 0 });
   const euler = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
+  const metrics = useMemo(() => computeSpaceMetrics(building), [building]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -557,7 +626,7 @@ const VrWalkControls: React.FC<VrWalkControlsProps> = ({ enabled, touchState }) 
     if (!enabled) return;
 
     const sprint = keys.current['ShiftLeft'] || keys.current['ShiftRight'];
-    const speed = (sprint ? 2.2 : 1.25) * Math.min(delta, 0.05);
+    const speed = (sprint ? 2.6 : 1.45) * Math.min(delta, 0.05);
 
     const direction = new THREE.Vector3();
     camera.getWorldDirection(direction);
@@ -575,14 +644,18 @@ const VrWalkControls: React.FC<VrWalkControlsProps> = ({ enabled, touchState }) 
     if (isLeft) camera.position.addScaledVector(right, -speed);
     if (isRight) camera.position.addScaledVector(right, speed);
 
-    // Maintain realistic human eye level inside the 2.6m room
+    // Maintain realistic eye level
     camera.position.y = 1.48;
 
-    // L-shaped room collision boundaries (allows walking into doorway alcove in NE!)
-    const inDoorCorridorZ = camera.position.z < -0.65 && camera.position.z > -1.65;
-    const maxX = inDoorCorridorZ ? 1.65 : 0.60;
-    camera.position.x = THREE.MathUtils.clamp(camera.position.x, -0.55, maxX);
-    camera.position.z = THREE.MathUtils.clamp(camera.position.z, -1.55, 1.50);
+    if (building.id === 'trityalok_resident_space') {
+      const inDoorCorridorZ = camera.position.z < -0.65 && camera.position.z > -1.65;
+      const maxX = inDoorCorridorZ ? 1.65 : 0.60;
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -0.55, maxX);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -1.55, 1.50);
+    } else {
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, metrics.minX + 0.28, metrics.maxX - 0.28);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, metrics.minZ + 0.28, metrics.maxZ - 0.28);
+    }
   });
 
   return null;
@@ -624,6 +697,7 @@ export const SpaceViewer: React.FC<SpaceViewerProps> = ({ height = '100%', compa
     () => building.pois.filter((poi) => selectedFloorId === 'all' || poi.floor_id === selectedFloorId),
     [building.pois, selectedFloorId]
   );
+  const spaceMetrics = useMemo(() => computeSpaceMetrics(building), [building]);
 
   const [cameraMode, setCameraMode] = useState<CameraViewMode>('interior');
   const [shadingMode, setShadingMode] = useState<ShadingMode>('photo');
@@ -824,24 +898,27 @@ export const SpaceViewer: React.FC<SpaceViewerProps> = ({ height = '100%', compa
             <directionalLight position={[2.0, 3.2, -1.8]} intensity={1.25} color="#F8FAFC" castShadow />
             <pointLight position={[-0.25, 2.4, -0.1]} intensity={0.95} color="#FFFBEB" distance={6} />
 
-            <CameraController cameraMode={cameraMode} orbitRef={orbitRef} onTelemetryUpdate={setTelemetry} />
+            <CameraController cameraMode={cameraMode} orbitRef={orbitRef} building={building} onTelemetryUpdate={setTelemetry} />
 
             {cameraMode === 'walk' ? (
-              <VrWalkControls enabled={true} touchState={touchState} />
+              <VrWalkControls enabled={true} building={building} touchState={touchState} />
             ) : (
               <OrbitControls
                 ref={orbitRef}
                 enableDamping
                 dampingFactor={0.08}
                 minDistance={cameraMode === 'interior' ? 0.1 : 1.0}
-                maxDistance={cameraMode === 'interior' ? 1.75 : 7.5}
+                maxDistance={cameraMode === 'interior' ? Math.max(2.4, spaceMetrics.maxSpan * 0.65) : Math.max(7.5, spaceMetrics.maxSpan * 2.4)}
                 maxPolarAngle={cameraMode === 'floorplan' ? 0.15 : Math.PI * 0.85}
-                target={[-0.35, 0.85, -0.45]}
+                target={[spaceMetrics.target[0], spaceMetrics.target[1], spaceMetrics.target[2]]}
               />
             )}
 
             {/* Ground Reference Grid aligned cleanly at floor plane Y = -0.02 */}
-            <gridHelper args={[6, 16, '#00C8FF', '#1E293B']} position={[0, -0.02, 0]} />
+            <gridHelper
+              args={[Math.max(6, Math.ceil(spaceMetrics.maxSpan + 4)), Math.max(16, Math.ceil((spaceMetrics.maxSpan + 4) * 2)), '#00C8FF', '#1E293B']}
+              position={[spaceMetrics.centerX, -0.02, spaceMetrics.centerZ]}
+            />
 
             {/* Dual / Overlay Engine Switch: Real 3D Scan, 1:1 Overlay Compare, Simulation CAD */}
             <ModelErrorBoundary

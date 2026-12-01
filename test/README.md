@@ -1,7 +1,7 @@
 # TRITYALOK — Test Directory & Reconstruction Setup Instructions
 
-> **Techfest, IIT Bombay — Namma Space 3D Indoor Digital Twin Challenge**  
-> **Target Requirement:** Round 1 Code Repository Deliverable: *"A link/folder containing setup instructions to reconstruct the model, along with sample data placed inside a test directory."*
+> **Techfest, IIT Bombay — Namma Space 3D Indoor Digital Twin Challenge (Round 2)**  
+> Setup instructions, automated full-stack test harness, and sample calibrated dataset metadata.
 
 ---
 
@@ -10,11 +10,11 @@
 ```
 test/
 ├── README.md                           # This setup and verification guide
-├── reconstruction_test_runner.py       # Automated test harness for SOP & metric validation
-└── sample_dataset/                     # Benchmark mapping dataset of resident home space
+├── reconstruction_test_runner.py       # Automated GLB, A* navmesh, AI & secret-hygiene harness
+└── sample_dataset/                     # Benchmark mapping dataset metadata
     ├── camera_intrinsics.json          # Pinhole radial sensor calibration matrix
-    ├── camera_poses.json               # 6-DoF trajectory keyframe poses & loop closure
-    └── ground_truth_dimensions.json    # Physical laser measurement vs 3D model benchmarks
+    ├── camera_poses.json               # Trajectory keyframe poses & overlap metrics
+    └── ground_truth_dimensions.json    # Physical tape/laser vs 3D model benchmarks
 ```
 
 ---
@@ -27,18 +27,18 @@ test/
 - **Operating System**: Windows / Linux / macOS
 
 ### Quick Validation (1-Command Verification)
-To execute the automated pipeline and accuracy evaluation test suite:
+To execute the automated pipeline, GLB binary safety, exhaustive A\* routing, AI grounding, and security hygiene test suite:
 
 ```bash
 python test/reconstruction_test_runner.py
 ```
 
 This verifies:
-1. Sensor intrinsics calibration reprojection error ($< 0.50\,\text{px}$)
-2. SOP capture serpentine trajectory and $78.4\%$ frame overlap
-3. Loop closure convergence at origin
-4. Metric dimensional accuracy ($0.62\,\text{cm}$ Mean Absolute Error vs physical laser measurements)
-5. Topological NavMesh node and edge connectivity
+1. Sensor intrinsics & trajectory schema calibration
+2. GLB v2 binary validity & VRAM safety size limits (`< 12 MB`)
+3. Exhaustive directed A\* pathfinding across all POI pairs (`0` failures) + dynamic obstacle detour
+4. Deterministic POI-grounded spatial AI Q&A
+5. Zero leaked API keys inside tracked source files
 
 ---
 
@@ -77,17 +77,18 @@ The TrityaLok 3D digital twin reconstruction pipeline follows a 9-stage modular 
 
 ### Running the Full Pipeline Locally
 ```bash
-# 1. Install Python dependencies
-pip install -r backend/requirements.txt
+# 1. Install Python dependencies & optional .env (no API keys committed)
+cd backend
+pip install -r requirements.txt
+cp .env.example .env
 
 # 2. Run Backend API Server
-cd backend
-uvicorn main:app --reload --port 8000
+python main.py
 
-# 3. In another terminal, run Frontend Web Viewer
-cd frontend
+# 3. In another terminal, build or run Frontend Web Viewer
+cd ../frontend
 npm install
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) in your browser.
+Open [http://localhost:8000](http://localhost:8000) (unified FastAPI + production build) or [http://localhost:5173](http://localhost:5173) (Vite dev).

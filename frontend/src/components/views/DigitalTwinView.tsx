@@ -34,7 +34,8 @@ export const DigitalTwinView: React.FC = () => {
 
   const handleNavigateHere = () => {
     if (!selectedPoi) return;
-    setStartNodeId('node_entrance');
+    const defaultStart = building.nodes.find((n) => n.walkable)?.id || building.nodes[0]?.id || 'node_entrance';
+    setStartNodeId(defaultStart);
     setDestinationPoiId(selectedPoi.id);
     calculateCurrentRoute();
     setActiveSection('navigation');

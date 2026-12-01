@@ -100,12 +100,24 @@ class Floor(BaseModel):
     boundary: List[Coordinate3D] = Field(default_factory=list)
 
 
+class MeshStats(BaseModel):
+    vertices: int
+    triangles: int
+    size_mb: float
+    overlap_pct: float
+    mae_cm: float
+
+
 class Building(BaseModel):
     id: str
     name: str
     code: str
     institution: str = "IIT Bombay"
     total_floors: int
+    model_url: Optional[str] = None
+    default_spawn: Optional[Coordinate3D] = None
+    default_target: Optional[Coordinate3D] = None
+    mesh_stats: Optional[MeshStats] = None
     floors: List[Floor]
     pois: List[POI]
     nodes: List[NavigationNode]

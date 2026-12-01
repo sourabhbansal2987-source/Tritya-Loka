@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { SAMPLE_BUILDING_DATA, HOME_APARTMENT_DATA } from '../data/sampleBuildingData';
 import { calculateAStarRoute } from '../services/pathfinding';
+import { toggleObstacleOnBackend } from '../services/api';
 
 export type MainSection =
   | 'dashboard'
@@ -148,43 +149,48 @@ interface AppState {
   setSelectedCategory: (cat: string | 'All') => void;
 }
 
+const deriveBuildingDefaults = (b: Building) => {
+  const firstFloor = b.floors[0]?.id ?? 1;
+  const walkableNodes = b.nodes.filter(n => n.walkable);
+  const firstNode = walkableNodes[0]?.id ?? b.nodes[0]?.id ?? '';
+  const defaultDestPoi = b.pois[1]?.id ?? b.pois[0]?.id ?? null;
+  const destNode =
+    b.nodes.find(n => n.poi_id === defaultDestPoi)?.id ??
+    (walkableNodes[1]?.id ?? null);
+  return {
+    building: b,
+    activeModelUrl: b.model_url || './models/trityalok_scan_clean.glb',
+    twinDisplayType: 'scan' as const,
+    selectedFloorId: firstFloor,
+    startNodeId: firstNode,
+    destinationPoiId: defaultDestPoi,
+    destinationNodeId: destNode,
+  };
+};
+
+const INITIAL_DEFAULTS = deriveBuildingDefaults(HOME_APARTMENT_DATA);
+
 export const useAppStore = create<AppState>((set, get) => ({
   activeSection: 'dashboard',
   setActiveSection: (section) => set({ activeSection: section }),
   sidebarCollapsed: false,
   setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
 
-  building: HOME_APARTMENT_DATA,
+  ...INITIAL_DEFAULTS,
   setBuilding: (newBuilding) => {
-    const firstFloor = newBuilding.floors[0]?.id ?? 1;
-    const walkableNodes = newBuilding.nodes.filter(n => n.walkable);
-    const firstNode = walkableNodes[0]?.id ?? newBuilding.nodes[0]?.id ?? '';
-    const defaultDestPoi = newBuilding.pois[1]?.id ?? newBuilding.pois[0]?.id ?? null;
-    const destNode =
-      newBuilding.nodes.find(n => n.poi_id === defaultDestPoi)?.id ??
-      (walkableNodes[1]?.id ?? null);
     set({
-      building: newBuilding,
-      activeModelUrl: newBuilding.model_url || './models/trityalok_scan_clean.glb',
-      twinDisplayType: 'scan',
-      selectedFloorId: firstFloor,
-      startNodeId: firstNode,
-      destinationPoiId: defaultDestPoi,
-      destinationNodeId: destNode,
+      ...deriveBuildingDefaults(newBuilding),
       selectedPoi: null,
       selectedRoom: null,
       activeRoute: null,
       isNavigating: false,
     });
   },
-  selectedFloorId: 1,
   setSelectedFloorId: (floorId) => set({ selectedFloorId: floorId }),
 
   viewMode: 'explore',
   setViewMode: (mode) => set({ viewMode: mode }),
-  twinDisplayType: 'scan',
   setTwinDisplayType: (type) => set({ twinDisplayType: type }),
-  activeModelUrl: './models/trityalok_scan_clean.glb',
   setActiveModelUrl: (url) => set({ activeModelUrl: url }),
   controlsMode: 'orbit',
   setControlsMode: (mode) => set({ controlsMode: mode }),
@@ -211,9 +217,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedRoom: null,
   setSelectedRoom: (room) => set({ selectedRoom: room }),
 
-  startNodeId: 'node_entrance',
+  startNodeId: INITIAL_DEFAULTS.startNodeId,
   setStartNodeId: (nodeId) => set({ startNodeId: nodeId }),
-  destinationPoiId: 'poi_workstation',
+  destinationPoiId: INITIAL_DEFAULTS.destinationPoiId,
   setDestinationPoiId: (poiId) => {
     const { building } = get();
     const node = building.nodes.find(n => n.poi_id === poiId);
@@ -222,7 +228,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       destinationNodeId: node ? node.id : null,
     });
   },
-  destinationNodeId: 'node_workstation',
+  destinationNodeId: INITIAL_DEFAULTS.destinationNodeId,
   setDestinationNodeId: (nodeId) => set({ destinationNodeId: nodeId }),
   accessibleOnly: false,
   setAccessibleOnly: (val) => set({ accessibleOnly: val }),
@@ -277,6 +283,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
 
     set({ building: updatedBuilding });
+    void toggleObstacleOnBackend(obstacleId, building.id);
 
     // Recalculate route if one was active
     const { activeRoute } = get();

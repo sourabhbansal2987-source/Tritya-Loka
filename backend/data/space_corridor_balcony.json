@@ -1,0 +1,628 @@
+{
+  "id": "trityalok_corridor_balcony",
+  "name": "Hostel Balcony, Corridor & Stairhead (Capture 2)",
+  "code": "CAP-R2-BALC",
+  "institution": "TrityaLok Round 2 \u00b7 Capture Video 1 (Curated Multi-Zone)",
+  "total_floors": 1,
+  "model_url": "./models/trityalok_corridor_space.glb",
+  "default_spawn": {
+    "x": -2.3,
+    "y": 1.45,
+    "z": 1.62
+  },
+  "default_target": {
+    "x": 1.8,
+    "y": 0.85,
+    "z": 1.6
+  },
+  "mesh_stats": {
+    "vertices": 117688,
+    "triangles": 139687,
+    "size_mb": 5.87,
+    "overlap_pct": 79.2,
+    "mae_cm": 0.85
+  },
+  "floors": [
+    {
+      "id": 1,
+      "name": "Upper Gallery & Stairhead Level",
+      "elevation": 0.0,
+      "boundary": [
+        {
+          "x": -4.55,
+          "y": 0,
+          "z": -0.95
+        },
+        {
+          "x": -2.9,
+          "y": 0,
+          "z": -0.95
+        },
+        {
+          "x": -2.9,
+          "y": 0,
+          "z": 1.05
+        },
+        {
+          "x": 2.55,
+          "y": 0,
+          "z": 1.05
+        },
+        {
+          "x": 2.55,
+          "y": 0,
+          "z": -1.6
+        },
+        {
+          "x": 3.85,
+          "y": 0,
+          "z": -1.6
+        },
+        {
+          "x": 3.85,
+          "y": 0,
+          "z": 1.05
+        },
+        {
+          "x": 4.65,
+          "y": 0,
+          "z": 1.05
+        },
+        {
+          "x": 4.65,
+          "y": 0,
+          "z": 2.45
+        },
+        {
+          "x": -4.55,
+          "y": 0,
+          "z": 2.45
+        }
+      ],
+      "rooms": [
+        {
+          "id": "zone_pink_balcony",
+          "name": "Open Pink Parapet Balcony",
+          "floor_id": 1,
+          "category": "Cafeteria",
+          "poi_id": "poi_balcony_cutouts",
+          "area_sqm": 12.9,
+          "color_code": "#f43f5e",
+          "bounds": [
+            {
+              "x": -4.55,
+              "y": 0,
+              "z": 1.05
+            },
+            {
+              "x": 4.65,
+              "y": 0,
+              "z": 1.05
+            },
+            {
+              "x": 4.65,
+              "y": 0,
+              "z": 2.45
+            },
+            {
+              "x": -4.55,
+              "y": 0,
+              "z": 2.45
+            }
+          ]
+        },
+        {
+          "id": "zone_corridor_vest",
+          "name": "Hostel Corridor Entry",
+          "floor_id": 1,
+          "category": "Entrance",
+          "poi_id": "poi_corridor_wing",
+          "area_sqm": 3.3,
+          "color_code": "#06b6d4",
+          "bounds": [
+            {
+              "x": -4.55,
+              "y": 0,
+              "z": -0.95
+            },
+            {
+              "x": -2.9,
+              "y": 0,
+              "z": -0.95
+            },
+            {
+              "x": -2.9,
+              "y": 0,
+              "z": 1.05
+            },
+            {
+              "x": -4.55,
+              "y": 0,
+              "z": 1.05
+            }
+          ]
+        },
+        {
+          "id": "zone_stairhead_wing",
+          "name": "Stairwell Access & Landing",
+          "floor_id": 1,
+          "category": "Staircase",
+          "poi_id": "poi_marble_stairhead",
+          "area_sqm": 3.4,
+          "color_code": "#8b5cf6",
+          "bounds": [
+            {
+              "x": 2.55,
+              "y": 0,
+              "z": -1.6
+            },
+            {
+              "x": 3.85,
+              "y": 0,
+              "z": -1.6
+            },
+            {
+              "x": 3.85,
+              "y": 0,
+              "z": 1.05
+            },
+            {
+              "x": 2.55,
+              "y": 0,
+              "z": 1.05
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pois": [
+    {
+      "id": "poi_corridor_wing",
+      "name": "Hostel Corridor Entrance",
+      "category": "Entrance",
+      "floor_id": 1,
+      "room_number": "Corr-01",
+      "coordinates": {
+        "x": -4.2,
+        "y": 0.25,
+        "z": -0.25
+      },
+      "description": "Doorway threshold connecting the indoor hostel wing into the outdoor balcony walkway.",
+      "accessibility": true,
+      "opening_hours": "24/7 Access",
+      "current_status": "Open",
+      "related_facilities": [
+        "Corridor Entry",
+        "Door Frame",
+        "Marble Floor"
+      ],
+      "tags": [
+        "corridor",
+        "entrance",
+        "door",
+        "vestibule",
+        "wing"
+      ]
+    },
+    {
+      "id": "poi_scroll_railing",
+      "name": "Scroll Iron Balcony Railing",
+      "category": "Emergency Exit",
+      "floor_id": 1,
+      "room_number": "Balc-W",
+      "coordinates": {
+        "x": -3.7,
+        "y": 0.45,
+        "z": 1.65
+      },
+      "description": "Decorative wrought-iron scrollwork railing overlooking exterior campus grounds.",
+      "accessibility": true,
+      "opening_hours": "24/7 Open",
+      "current_status": "Open",
+      "related_facilities": [
+        "Iron Railing",
+        "Daylight Bay"
+      ],
+      "tags": [
+        "railing",
+        "scroll",
+        "balcony",
+        "exterior",
+        "window"
+      ]
+    },
+    {
+      "id": "poi_aqua_dustbin",
+      "name": "Aqua Utility Dustbin Corner",
+      "category": "Reception",
+      "floor_id": 1,
+      "room_number": "Balc-02",
+      "coordinates": {
+        "x": -1.85,
+        "y": 0.35,
+        "z": 1.55
+      },
+      "description": "Covered turquoise utility bin beside pink parapet cutouts along main walkway.",
+      "accessibility": true,
+      "opening_hours": "24/7 Open",
+      "current_status": "Open",
+      "related_facilities": [
+        "Utility Bin",
+        "Parapet Wall",
+        "Marble Floor"
+      ],
+      "tags": [
+        "dustbin",
+        "bin",
+        "aqua",
+        "utility",
+        "corner"
+      ]
+    },
+    {
+      "id": "poi_balcony_cutouts",
+      "name": "Balcony Slit Cutout Spine",
+      "category": "Study Area",
+      "floor_id": 1,
+      "room_number": "Balc-C",
+      "coordinates": {
+        "x": 0.25,
+        "y": 0.25,
+        "z": 1.45
+      },
+      "description": "Central 1.4m-wide marble gallery flanked by vertical parapet cutout openings.",
+      "accessibility": true,
+      "opening_hours": "24/7 Open",
+      "current_status": "Open",
+      "related_facilities": [
+        "Marble Spine",
+        "Ventilation Cutouts"
+      ],
+      "tags": [
+        "center",
+        "cutouts",
+        "balcony",
+        "walkway",
+        "parapet"
+      ]
+    },
+    {
+      "id": "poi_stair_landing",
+      "name": "Stairwell Junction Alcove",
+      "category": "Staircase",
+      "floor_id": 1,
+      "room_number": "Stair-J",
+      "coordinates": {
+        "x": 2.25,
+        "y": 0.25,
+        "z": 1.65
+      },
+      "description": "Balcony junction turning north into the main stairwell descent to cooler landing.",
+      "accessibility": true,
+      "opening_hours": "24/7 Access",
+      "current_status": "Open",
+      "related_facilities": [
+        "Stair Junction",
+        "Green Dado Wall"
+      ],
+      "tags": [
+        "junction",
+        "landing",
+        "turn",
+        "stairwell"
+      ]
+    },
+    {
+      "id": "poi_marble_stairhead",
+      "name": "Marble Staircase Head",
+      "category": "Staircase",
+      "floor_id": 1,
+      "room_number": "Stair-01",
+      "coordinates": {
+        "x": 3.15,
+        "y": 0.25,
+        "z": 0.3
+      },
+      "description": "Upper granite/marble stairwell leading down toward the air cooler and bench landing.",
+      "accessibility": false,
+      "opening_hours": "24/7 Access",
+      "current_status": "Open",
+      "related_facilities": [
+        "Marble Treads",
+        "Switchboard",
+        "Lower Cooler Wing"
+      ],
+      "tags": [
+        "stairs",
+        "staircase",
+        "cooler",
+        "steps",
+        "descent"
+      ]
+    },
+    {
+      "id": "poi_east_alcove",
+      "name": "East Seating & Door Alcove",
+      "category": "Cafeteria",
+      "floor_id": 1,
+      "room_number": "Balc-E",
+      "coordinates": {
+        "x": 3.95,
+        "y": 0.25,
+        "z": 1.65
+      },
+      "description": "East wing balcony end with red seating chairs and adjacent room access.",
+      "accessibility": true,
+      "opening_hours": "24/7 Open",
+      "current_status": "Open",
+      "related_facilities": [
+        "Red Chairs",
+        "East Wing"
+      ],
+      "tags": [
+        "chairs",
+        "east",
+        "seating",
+        "alcove",
+        "balcony"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "node_corridor_entry",
+      "name": "Hostel Corridor Vestibule",
+      "floor_id": 1,
+      "coordinates": {
+        "x": -4.2,
+        "y": 0.0,
+        "z": -0.25
+      },
+      "is_poi": true,
+      "poi_id": "poi_corridor_wing",
+      "is_transit": false,
+      "walkable": true
+    },
+    {
+      "id": "node_scroll_railing",
+      "name": "Scroll Railing Alcove",
+      "floor_id": 1,
+      "coordinates": {
+        "x": -3.7,
+        "y": 0.0,
+        "z": 1.65
+      },
+      "is_poi": true,
+      "poi_id": "poi_scroll_railing",
+      "is_transit": false,
+      "walkable": true
+    },
+    {
+      "id": "node_aqua_dustbin",
+      "name": "Aqua Dustbin & Cutouts",
+      "floor_id": 1,
+      "coordinates": {
+        "x": -1.85,
+        "y": 0.0,
+        "z": 1.55
+      },
+      "is_poi": true,
+      "poi_id": "poi_aqua_dustbin",
+      "is_transit": false,
+      "walkable": true
+    },
+    {
+      "id": "node_balcony_mid_n",
+      "name": "Balcony Inner Walk Lane",
+      "floor_id": 1,
+      "coordinates": {
+        "x": 0.25,
+        "y": 0.0,
+        "z": 1.45
+      },
+      "is_poi": true,
+      "poi_id": "poi_balcony_cutouts",
+      "is_transit": false,
+      "walkable": true
+    },
+    {
+      "id": "node_balcony_mid_s",
+      "name": "Balcony Parapet Bypass",
+      "floor_id": 1,
+      "coordinates": {
+        "x": 0.25,
+        "y": 0.0,
+        "z": 2.02
+      },
+      "is_poi": false,
+      "poi_id": null,
+      "is_transit": false,
+      "walkable": true
+    },
+    {
+      "id": "node_stairhead_entry",
+      "name": "Stairwell Access Landing",
+      "floor_id": 1,
+      "coordinates": {
+        "x": 2.25,
+        "y": 0.0,
+        "z": 1.65
+      },
+      "is_poi": true,
+      "poi_id": "poi_stair_landing",
+      "is_transit": false,
+      "walkable": true
+    },
+    {
+      "id": "node_stairhead_top",
+      "name": "Downward Marble Stairhead",
+      "floor_id": 1,
+      "coordinates": {
+        "x": 3.15,
+        "y": 0.0,
+        "z": 0.3
+      },
+      "is_poi": true,
+      "poi_id": "poi_marble_stairhead",
+      "is_transit": true,
+      "walkable": true
+    },
+    {
+      "id": "node_east_balcony",
+      "name": "East Seating Alcove",
+      "floor_id": 1,
+      "coordinates": {
+        "x": 3.95,
+        "y": 0.0,
+        "z": 1.65
+      },
+      "is_poi": true,
+      "poi_id": "poi_east_alcove",
+      "is_transit": false,
+      "walkable": true
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge_corr_rail",
+      "source_node_id": "node_corridor_entry",
+      "target_node_id": "node_scroll_railing",
+      "distance": 1.96,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    },
+    {
+      "id": "edge_rail_bin",
+      "source_node_id": "node_scroll_railing",
+      "target_node_id": "node_aqua_dustbin",
+      "distance": 1.85,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    },
+    {
+      "id": "edge_bin_mid_n",
+      "source_node_id": "node_aqua_dustbin",
+      "target_node_id": "node_balcony_mid_n",
+      "distance": 2.1,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    },
+    {
+      "id": "edge_bin_mid_s",
+      "source_node_id": "node_aqua_dustbin",
+      "target_node_id": "node_balcony_mid_s",
+      "distance": 2.15,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    },
+    {
+      "id": "edge_mid_n_stair",
+      "source_node_id": "node_balcony_mid_n",
+      "target_node_id": "node_stairhead_entry",
+      "distance": 2.01,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    },
+    {
+      "id": "edge_mid_s_stair",
+      "source_node_id": "node_balcony_mid_s",
+      "target_node_id": "node_stairhead_entry",
+      "distance": 2.03,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    },
+    {
+      "id": "edge_stair_top",
+      "source_node_id": "node_stairhead_entry",
+      "target_node_id": "node_stairhead_top",
+      "distance": 1.62,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    },
+    {
+      "id": "edge_stair_east",
+      "source_node_id": "node_stairhead_entry",
+      "target_node_id": "node_east_balcony",
+      "distance": 1.7,
+      "direction": "both",
+      "floor_id": 1,
+      "is_accessible": true,
+      "is_blocked": false
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "obs_aqua_dustbin",
+      "name": "Aqua Dustbin Base",
+      "floor_id": 1,
+      "coordinates": {
+        "x": -2.05,
+        "y": 0.32,
+        "z": 2.08
+      },
+      "dimensions": {
+        "x": 0.42,
+        "y": 0.65,
+        "z": 0.42
+      },
+      "type": "permanent",
+      "severity": "blocked",
+      "description": "Physical turquoise utility bin positioned against southern parapet wall.",
+      "active": true
+    },
+    {
+      "id": "obs_stairwell_drop",
+      "name": "Stairwell Descent Edge",
+      "floor_id": 1,
+      "coordinates": {
+        "x": 3.15,
+        "y": 0.45,
+        "z": -1.25
+      },
+      "dimensions": {
+        "x": 1.15,
+        "y": 0.9,
+        "z": 0.5
+      },
+      "type": "permanent",
+      "severity": "blocked",
+      "description": "Physical stairwell guard perimeter above vertical steps.",
+      "active": true
+    },
+    {
+      "id": "obs_walkway_hazard",
+      "name": "Balcony Inner Lane Hazard",
+      "floor_id": 1,
+      "edge_id": "edge_bin_mid_n",
+      "coordinates": {
+        "x": -0.75,
+        "y": 0.25,
+        "z": 1.45
+      },
+      "dimensions": {
+        "x": 0.48,
+        "y": 0.55,
+        "z": 0.48
+      },
+      "type": "temporary",
+      "severity": "blocked",
+      "description": "Toggleable cleaning cart blocking inner balcony lane to trigger A* parapet bypass.",
+      "active": false
+    }
+  ]
+}

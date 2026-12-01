@@ -59,16 +59,25 @@ def verify_navmesh_and_ai(repo_root: str, building_dict: dict):
     for obs in building.obstacles:
         if obs.id == "obs_walkway_hazard":
             obs.active = True
-    detour = AStarRouter(building).compute_route("node_entrance", "node_bed")
+    detour_pairs = {
+        "trityalok_resident_space": ("node_entrance", "node_bed", ("Where is the bed?", "Navigate to desk", "Show doorway entrance")),
+        "trityalok_study_apartment": ("node_aisle_south", "node_aisle_north", ("Where is the kettle?", "Navigate to laptop", "Show yellow door")),
+        "trityalok_corridor_balcony": ("node_aqua_dustbin", "node_stairhead_entry", ("Where is the dustbin?", "Navigate to stairs", "Show railing")),
+    }
+    src_id, dst_id, queries = detour_pairs.get(
+        building.id,
+        (poi_nodes[0].id, poi_nodes[-1].id, (f"Navigate to {building.pois[0].name}",)),
+    )
+    detour = AStarRouter(building).compute_route(src_id, dst_id)
     if not detour.success:
         raise AssertionError(f"Dynamic obstacle detour failed: {detour.message}")
 
     # Grounded AI Q&A verification
     ai = AISpatialAssistant(building)
-    for query in ("Where is the bed?", "Navigate to desk", "Show doorway entrance"):
-        ans = ai.process_query(query, "node_entrance", 1)
+    for query in queries:
+        ans = ai.process_query(query, src_id, 1)
         if not ans.matched_poi_ids or ans.intent != "navigation":
-            raise AssertionError(f"AI spatial grounding failed on query: {query}")
+            raise AssertionError(f"AI spatial grounding failed on query '{query}' for {building.id}")
 
     return tested, detour.total_distance_meters
 
@@ -124,24 +133,35 @@ def run_evaluation():
     print(f"  * Sensor: {intrinsics['sensor_type']} | Reproj Err: {intrinsics['reprojection_error_px']} px")
     print(f"  * Overlap: {session['average_frame_overlap_percentage']}% | Baseline MAE: {agg['mean_absolute_error_cm']} cm -> OK")
 
-    # 2. Cleaned GLB Asset Verification
-    glb_path = os.path.join(repo_root, "frontend", "public", "models", "trityalok_scan_clean.glb")
-    glb_bytes, glb_verts, glb_tex = verify_glb_asset(glb_path)
+    # 2. Cleaned GLB Asset Verification (All 3 Spatial Assets)
     print("\n[2/5] 3D Asset & VRAM Safety Check:")
-    print(f"  * trityalok_scan_clean.glb: {glb_bytes / (1024 * 1024):.2f} MB | Verts: {glb_verts:,} | Textures: {glb_tex} -> PASSED")
+    for glb_name in ("trityalok_study_space.glb", "trityalok_corridor_space.glb", "trityalok_scan_clean.glb"):
+        glb_path = os.path.join(repo_root, "frontend", "public", "models", glb_name)
+        glb_bytes, glb_verts, glb_tex = verify_glb_asset(glb_path)
+        print(f"  * {glb_name}: {glb_bytes / (1024 * 1024):.2f} MB | Verts: {glb_verts:,} | Textures: {glb_tex} -> PASSED")
 
     # 3. Exhaustive A* NavMesh + Dynamic Detour + Grounded AI Check
-    building_path = os.path.join(repo_root, "backend", "data", "iitb_building.json")
-    with open(building_path, "r", encoding="utf-8") as f:
-        b_data = json.load(f)
-    tested_pairs, detour_m = verify_navmesh_and_ai(repo_root, b_data)
     print("\n[3/5] Live A* Pathfinding, Obstacle Detour & AI Grounding Check:")
-    print(f"  * Exhaustive POI routing: {tested_pairs}/{tested_pairs} pairs reached (0 failures)")
-    print(f"  * Dynamic hazard detour distance: {detour_m:.2f} m | AI Spatial Q&A: 3/3 grounded -> PASSED")
+    total_pairs_all = 0
+    total_nodes_all = 0
+    total_edges_all = 0
+    total_pois_all = 0
+    total_obs_all = 0
+    for json_name in ("space_study_apartment.json", "space_corridor_balcony.json", "iitb_building.json"):
+        building_path = os.path.join(repo_root, "backend", "data", json_name)
+        with open(building_path, "r", encoding="utf-8") as f:
+            b_data = json.load(f)
+        tested_pairs, detour_m = verify_navmesh_and_ai(repo_root, b_data)
+        total_pairs_all += tested_pairs
+        total_nodes_all += len(b_data.get("nodes", []))
+        total_edges_all += len(b_data.get("edges", []))
+        total_pois_all += len(b_data.get("pois", []))
+        total_obs_all += len(b_data.get("obstacles", []))
+        print(f"  * {json_name}: {tested_pairs}/{tested_pairs} pairs reached | Detour: {detour_m:.2f} m -> PASSED")
 
     # 4. Graph Summary
-    print("\n[4/5] Calibrated Space Graph Summary:")
-    print(f"  * Nodes: {len(b_data.get('nodes', []))} | Edges: {len(b_data.get('edges', []))} | POIs: {len(b_data.get('pois', []))} | Obstacles: {len(b_data.get('obstacles', []))}")
+    print("\n[4/5] Multi-Space Calibrated Graph Summary:")
+    print(f"  * 3 Spaces Validated | Combined POI Pairs: {total_pairs_all}/{total_pairs_all} | Nodes: {total_nodes_all} | Edges: {total_edges_all} | POIs: {total_pois_all} | Obstacles: {total_obs_all}")
 
     # 5. Public Repo Secret Leak Scan
     scan_repo_secrets(repo_root)

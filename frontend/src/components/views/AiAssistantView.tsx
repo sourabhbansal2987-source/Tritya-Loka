@@ -159,24 +159,20 @@ export const AiAssistantView: React.FC = () => {
         </button>
       </div>
 
-      {/* Suggested Quick Queries (Calibrated to Scanned Room) */}
+      {/* Suggested Quick Queries (Dynamically Calibrated to Active Building POIs) */}
       <div className="flex flex-wrap gap-2">
-        {[
-          "Navigate to Master Bed Zone.",
-          "Where is the Desk & Curtain Bay?",
-          "Show path to Doorway Entrance.",
-          "Locate TV & Media Wall.",
-          "Find Corner Storage rack.",
-          "Guide me to the Walkway Center.",
-        ].map((q, idx) => (
-          <button
-            key={idx}
-            onClick={() => handleSend(q)}
-            className="px-3.5 py-1.5 rounded-full text-xs bg-[#111827] hover:bg-[#172033] text-slate-300 border border-[#1F293D] hover:border-cyan-500/50 transition-all font-sans"
-          >
-            "{q}"
-          </button>
-        ))}
+        {building.pois.slice(0, 6).map((poi, idx) => {
+          const q = idx % 2 === 0 ? `Navigate to ${poi.name}.` : `Where is ${poi.name}?`;
+          return (
+            <button
+              key={poi.id}
+              onClick={() => handleSend(q)}
+              className="px-3.5 py-1.5 rounded-full text-xs bg-[#111827] hover:bg-[#172033] text-slate-300 border border-[#1F293D] hover:border-cyan-500/50 transition-all font-sans"
+            >
+              "{q}"
+            </button>
+          );
+        })}
       </div>
 
       {/* Chat Messages Log Area */}

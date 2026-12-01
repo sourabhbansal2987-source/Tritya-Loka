@@ -15,6 +15,7 @@ import { formatZoneCategory } from '../../data/sampleBuildingData';
 
 export const PoiDetailModal: React.FC = () => {
   const {
+    building,
     selectedPoi,
     setSelectedPoi,
     isPoiModalOpen,
@@ -28,7 +29,8 @@ export const PoiDetailModal: React.FC = () => {
   if (!isPoiModalOpen || !selectedPoi) return null;
 
   const handleStartRoute = () => {
-    setStartNodeId('node_entrance');
+    const defaultStart = building.nodes.find((n) => n.walkable)?.id || building.nodes[0]?.id || 'node_entrance';
+    setStartNodeId(defaultStart);
     setDestinationPoiId(selectedPoi.id);
     calculateCurrentRoute();
     setIsPoiModalOpen(false);

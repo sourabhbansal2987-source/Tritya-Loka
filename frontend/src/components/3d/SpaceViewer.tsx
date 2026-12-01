@@ -816,7 +816,7 @@ export const SpaceViewer: React.FC<SpaceViewerProps> = ({ height = '100%', compa
       tags: [newPoiName.trim().toLowerCase(), 'custom', 'pinned'],
     };
     addCustomPoi(newPoi);
-    await createPoiOnBackend(newPoi);
+    await createPoiOnBackend(newPoi, building.id);
     setPendingPinCoords(null);
     setNewPoiName('');
   };
